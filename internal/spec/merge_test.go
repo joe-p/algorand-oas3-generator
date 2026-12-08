@@ -21,7 +21,7 @@ func TestShareModels(t *testing.T) {
 			{PropertyName: "total-boxes", Type: "integer", Doc: "indexer boxes", Required: true},
 		}},
 	}}
-	out := ShareModels([]*API{algod, indexer})
+	out := ShareModels([]*API{algod, indexer}, LastType)
 
 	want := StructDef{Name: "Account", Doc: "algod account", HasDoc: true, Props: []TypeDef{
 		// The types disagree, so indexer's type is kept with algod's doc and requiredness.
@@ -40,6 +40,13 @@ func TestShareModels(t *testing.T) {
 	if got := out[0].Models[1]; !reflect.DeepEqual(got, algod.Models[1]) {
 		t.Errorf("AlgodOnly changed: %+v", got)
 	}
+	first := ShareModels([]*API{algod, indexer}, FirstType)
+	want.Props[0] = algod.Models[0].Props[0]
+	want.FromResponse = false
+	if got := first[0].Models[0]; !reflect.DeepEqual(got, want) {
+		t.Errorf("algod Account with FirstType:\ngot  %+v\nwant %+v", got, want)
+	}
+
 	if algod.Models[0].Doc != "algod account" || len(indexer.Models[0].Props) != 3 || out[0].Name != "algod" {
 		t.Error("ShareModels modified its input or lost the API's name")
 	}

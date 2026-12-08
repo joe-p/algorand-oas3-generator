@@ -115,7 +115,7 @@ type pyProp struct {
 // before indexer.
 func Generate(sdkDir string, apis []*spec.API) error {
 	dir := filepath.Join(sdkDir, "algosdk", "v2client", "models")
-	files, err := genPython(spec.ShareModels(apis), pySDKCompat)
+	files, err := genPython(spec.ShareModels(apis, spec.FirstType), pySDKCompat)
 	if err != nil {
 		return err
 	}

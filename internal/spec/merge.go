@@ -5,6 +5,20 @@ import (
 	"sort"
 )
 
+// TypeConflict selects the type of a property that several APIs define with different types.
+type TypeConflict int
+
+const (
+	// FirstType takes the first API's type, so algod is the source of truth for every part of a
+	// shared property.
+	FirstType TypeConflict = iota
+	// LastType keeps the last API's type. The SDKs have always generated shared models from
+	// indexer, so this keeps the types an SDK already has where a language maps algod's type
+	// differently. For example, algod gives Account.amount format uint64, which Java maps to
+	// BigInteger instead of the Long the SDK has.
+	LastType
+)
+
 // ShareModels returns copies of apis in which every model defined by more than one API has the
 // same merged definition, for SDKs that keep algod's and indexer's models in one directory.
 // apis is in precedence order (algod first), and algod is the source of truth:
@@ -12,14 +26,10 @@ import (
 //   - The model's description is the first API's.
 //   - The model has every property of every API, in name order.
 //   - A property in several APIs takes its description and requiredness from the first API that
-//     has it.
-//   - Where the APIs disagree on a property's type (its $ref, type, formats, items, or enum), the
-//     last API's type is kept. The SDKs have always generated shared models from indexer, so
-//     this keeps every field's type. For example, algod gives Account.amount format uint64,
-//     which Java would map to BigInteger instead of the Long the SDK has.
+//     has it, and its type (its $ref, type, formats, items, and enum) as conflict selects.
 //
 // Whether a model came from a component response stays per API.
-func ShareModels(apis []*API) []*API {
+func ShareModels(apis []*API, conflict TypeConflict) []*API {
 	type entry struct {
 		def   StructDef
 		props map[string]int
@@ -40,7 +50,7 @@ func ShareModels(apis []*API) []*API {
 					e.def.Props = append(e.def.Props, p)
 					continue
 				}
-				if first := e.def.Props[i]; !sameType(first, p) {
+				if first := e.def.Props[i]; conflict == LastType && !sameType(first, p) {
 					p.PropertyName, p.Doc, p.Required = first.PropertyName, first.Doc, first.Required
 					e.def.Props[i] = p
 				}

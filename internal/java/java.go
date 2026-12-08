@@ -50,8 +50,11 @@ func javaDir(sdkDir string, parts ...string) string {
 
 // Generate generates java-algorand-sdk's v2 client in sdkDir from apis, algod before indexer.
 func Generate(sdkDir string, apis []*spec.API) error {
-	// Both APIs write to model, so a model in both gets one definition, from algod first.
-	apis = spec.ShareModels(apis)
+	// Both APIs write to model, so a model in both gets one definition, from algod first. Where
+	// the specs disagree on a field's type, indexer's is kept: the SDK's shared models were
+	// generated from indexer, and algod's format uint64 would turn their Long fields into
+	// BigInteger.
+	apis = spec.ShareModels(apis, spec.LastType)
 	modelDir := javaDir(sdkDir, "model")
 	enumsPath := filepath.Join(modelDir, "Enums.java")
 	enums, err := loadJavaEnums(enumsPath)

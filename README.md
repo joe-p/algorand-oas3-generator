@@ -84,12 +84,13 @@ both specs define (19 of them, such as `Account`, `ApplicationParams`, and
 - The model has every property of both specs, so algod-only fields such as
   `ApplicationParams.family-box-access` and indexer-only fields such as
   `Account.deleted` are both present.
-- A property in both specs takes algod's description and requiredness. In Go,
-  requiredness decides `omitempty`.
-- Where the specs disagree on a property's type, indexer's is kept, because
-  the SDKs have always generated shared models from indexer. Algod gives
-  integers such as `Account.amount` `format: uint64`, which Java would turn
-  from `Long` into `BigInteger`.
+- A property in both specs takes algod's description, requiredness, and
+  type. In Go, requiredness decides `omitempty`.
+- Java is the exception for types (`spec.LastType`): where the specs disagree
+  on a property's type, it keeps indexer's, because the SDK's shared models
+  were generated from indexer. Algod gives integers such as `Account.amount`
+  `format: uint64`, which Java would turn from `Long` into `BigInteger`. Go and
+  Python map both forms to the same type.
 
 In Java's `Enums.java`, enum values from both specs are merged, and an enum
 that algod documents keeps algod's description.
