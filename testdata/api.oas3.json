@@ -1,0 +1,421 @@
+{
+  "components": {
+    "parameters": {
+      "address": {
+        "description": "An account public key.",
+        "in": "path",
+        "name": "address",
+        "required": true,
+        "schema": {
+          "pattern": "[A-Z0-9]{58}",
+          "type": "string",
+          "x-go-type": "basics.Address"
+        }
+      },
+      "format": {
+        "description": "Configures whether the response object is JSON or MessagePack encoded.",
+        "in": "query",
+        "name": "format",
+        "schema": {
+          "enum": [
+            "json",
+            "msgpack"
+          ],
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "AccountResponse": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Account"
+            }
+          }
+        },
+        "description": "Account information."
+      },
+      "PendingTransactionsResponse": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "properties": {
+                "top-transactions": {
+                  "description": "an array of signed transaction objects",
+                  "items": {
+                    "$ref": "#/components/schemas/SignedTransaction"
+                  },
+                  "type": "array"
+                },
+                "total-transactions": {
+                  "description": "total number of transactions in the pool",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "top-transactions",
+                "total-transactions"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        "description": "A potentially truncated list of transactions."
+      },
+      "SecretResponse": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/NodeSecret"
+            }
+          }
+        },
+        "description": ""
+      }
+    },
+    "schemas": {
+      "Account": {
+        "description": "Account information.\n\nDefinition:\ndata/basics/userBalance.go : AccountData",
+        "properties": {
+          "address": {
+            "description": "the account public key",
+            "type": "string"
+          },
+          "amount": {
+            "description": "\\[algo\\] total number of MicroAlgos in the account",
+            "type": "integer",
+            "x-go-type": "basics.MicroAlgos"
+          },
+          "args": {
+            "description": "byte arguments",
+            "items": {
+              "format": "byte",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "assets": {
+            "description": "assets held",
+            "items": {
+              "$ref": "#/components/schemas/AssetHolding"
+            },
+            "type": "array"
+          },
+          "auth-addr": {
+            "description": "the address against which signing should be checked",
+            "type": "string",
+            "x-algorand-format": "Address"
+          },
+          "key-value": {
+            "$ref": "#/components/schemas/TealKeyValueStore"
+          },
+          "last-proposed": {
+            "description": "last proposed round",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "participation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountParticipation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "participation keys"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/SignedTransaction",
+            "description": "a pending transaction"
+          },
+          "status": {
+            "description": "delegation status",
+            "enum": [
+              "Offline",
+              "Online"
+            ],
+            "type": "string"
+          },
+          "txn-id": {
+            "description": "a transaction id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "amount",
+          "status",
+          "txn-id"
+        ],
+        "type": "object"
+      },
+      "AccountParticipation": {
+        "properties": {
+          "vote-key": {
+            "description": "root participation public key",
+            "format": "byte",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vote-key"
+        ],
+        "type": "object"
+      },
+      "AssetHolding": {
+        "properties": {
+          "amount": {
+            "description": "number of units held",
+            "type": "integer"
+          },
+          "asset-id": {
+            "description": "asset ID of the holding",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amount",
+          "asset-id"
+        ],
+        "type": "object"
+      },
+      "NodeSecret": {
+        "description": "Only used by a private operation.",
+        "properties": {
+          "secret": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SignedTransaction": {
+        "description": "A signed transaction, decoded by the SDK's types package.",
+        "properties": {
+          "sig": {
+            "format": "byte",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "x-algorand-format": "SignedTransaction"
+      },
+      "TealKeyValue": {
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "TealKeyValueStore": {
+        "description": "a key-value store",
+        "items": {
+          "$ref": "#/components/schemas/TealKeyValue"
+        },
+        "type": "array"
+      }
+    }
+  },
+  "info": {
+    "title": "test",
+    "version": "0.0.1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/metrics": {
+      "get": {
+        "description": "Return metrics about algod functioning.",
+        "operationId": "Metrics",
+        "responses": {
+          "200": {
+            "description": "text metrics"
+          }
+        }
+      }
+    },
+    "/v2/accounts/{address}": {
+      "get": {
+        "description": "Given a specific account public key, this call returns the account's status.",
+        "operationId": "AccountInformation",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/address"
+          },
+          {
+            "$ref": "#/components/parameters/format"
+          },
+          {
+            "description": "Exclude additional items.",
+            "explode": false,
+            "in": "query",
+            "name": "exclude",
+            "schema": {
+              "items": {
+                "enum": [
+                  "all",
+                  "none"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AccountResponse",
+            "description": "account"
+          }
+        },
+        "tags": [
+          "public",
+          "nonparticipating"
+        ]
+      }
+    },
+    "/v2/accounts/{address}/assets/{asset-id}": {
+      "get": {
+        "operationId": "AccountAssetInformation",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/address"
+          },
+          {
+            "description": "An asset identifier.",
+            "in": "path",
+            "name": "asset-id",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Round to look up.",
+            "in": "query",
+            "name": "round",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Include results after the given time.",
+            "in": "query",
+            "name": "after-time",
+            "schema": {
+              "type": "string",
+              "x-algorand-format": "RFC3339 String"
+            }
+          },
+          {
+            "description": "Specifies a prefix which must be contained in the note field.",
+            "in": "query",
+            "name": "note-prefix",
+            "schema": {
+              "type": "string",
+              "x-algorand-format": "base64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetHolding"
+                }
+              }
+            },
+            "description": "the holding"
+          }
+        },
+        "summary": "Get account information about a given asset.",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/v2/pending": {
+      "get": {
+        "description": "Get a page of pending transactions.",
+        "operationId": "GetPendingTransactionsPage",
+        "parameters": [
+          {
+            "description": "Truncated number of transactions to display.",
+            "in": "query",
+            "name": "max",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PendingTransactionsResponse"
+          }
+        }
+      }
+    },
+    "/v2/secret": {
+      "get": {
+        "operationId": "GetSecret",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SecretResponse"
+          }
+        },
+        "tags": [
+          "private"
+        ]
+      }
+    },
+    "/v2/transactions": {
+      "post": {
+        "description": "Broadcasts a raw transaction or transaction group to the network.",
+        "operationId": "RawTransaction",
+        "requestBody": {
+          "content": {
+            "application/x-binary": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The byte encoded signed transaction to broadcast to network",
+          "required": true,
+          "x-body-name": "rawtxn"
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "txId": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "ok"
+          }
+        },
+        "tags": [
+          "public"
+        ]
+      }
+    }
+  }
+}
