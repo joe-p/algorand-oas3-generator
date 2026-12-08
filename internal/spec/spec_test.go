@@ -1,4 +1,4 @@
-package main
+package spec
 
 import (
 	"os"
@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func loadTestSpec(t *testing.T, src string, compat apiCompat) *Obj {
+func loadTestSpec(t *testing.T, src string, compat Compat) *Obj {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "spec.json")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
@@ -51,7 +51,7 @@ func TestNormalize(t *testing.T) {
       }
     }
   }
-}`, apiCompat{untypedSchemas: []string{"Map"}})
+}`, Compat{untypedSchemas: []string{"Map"}})
 
 	props := doc.Obj("components").Obj("schemas").Obj("Holder").Obj("properties")
 	check := func(prop, key string, want any) {
@@ -97,7 +97,7 @@ func TestSwagger2Refs(t *testing.T) {
   "parameters": {"p": {"name": "p", "in": "query", "type": "string"}},
   "responses": {"R": {"description": "", "schema": {"$ref": "#/definitions/A"}}},
   "paths": {"/x": {"get": {"operationId": "X", "parameters": [{"$ref": "#/parameters/p"}], "responses": {"200": {"$ref": "#/responses/R"}}}}}
-}`, apiCompat{})
+}`, Compat{})
 
 	components := doc.Obj("components")
 	if got := components.Obj("schemas").Obj("A").Obj("properties").Obj("b").Get("$ref"); got != "#/components/schemas/B" {
@@ -118,18 +118,18 @@ func TestSwagger2Refs(t *testing.T) {
 func TestNormalizeErrors(t *testing.T) {
 	cases := map[string]struct {
 		spec   string
-		compat apiCompat
+		compat Compat
 	}{
 		"type list": {
 			spec: `{"openapi": "3.1.0", "components": {"schemas": {"A": {"type": ["string", "integer"]}}}}`,
 		},
 		"missing untyped schema": {
 			spec:   `{"openapi": "3.1.0", "components": {"schemas": {}}}`,
-			compat: apiCompat{untypedSchemas: []string{"SourceMap"}},
+			compat: Compat{untypedSchemas: []string{"SourceMap"}},
 		},
 		"missing ignored enum": {
 			spec:   `{"openapi": "3.1.0", "components": {"schemas": {"Account": {"type": "object", "properties": {"status": {"type": "string"}}}}}}`,
-			compat: apiCompat{ignoredEnums: []string{"Account.status"}},
+			compat: Compat{ignoredEnums: []string{"Account.status"}},
 		},
 		"unsupported version": {
 			spec: `{"openapi": "4.0.0"}`,

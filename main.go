@@ -3,12 +3,11 @@
 //
 // Usage:
 //
-//	algorand-oas3-generator -lang go -sdk path/to/go-algorand-sdk \
+//	algorand-oas3-generator <go|java|typescript|python> -sdk path/to/sdk \
 //		-algod path/to/algod.oas3.yml -indexer path/to/indexer.oas2.json
 //
-// The -lang flag selects the SDK: go, java, typescript, or python. The algod spec is processed
-// first. Where both APIs write to a shared models directory, models with the same name in both
-// specs are written by the indexer pass, whose models are a superset of algod's.
+// The first argument selects the SDK. The algod spec is processed before the indexer spec; with
+// only one of them, only that API's files are regenerated.
 package main
 
 import (
@@ -17,78 +16,80 @@ import (
 	"os"
 	"sort"
 	"strings"
+
+	"github.com/joe-p/algorand-oas3-generator/internal/golang"
+	"github.com/joe-p/algorand-oas3-generator/internal/java"
+	"github.com/joe-p/algorand-oas3-generator/internal/python"
+	"github.com/joe-p/algorand-oas3-generator/internal/spec"
+	"github.com/joe-p/algorand-oas3-generator/internal/typescript"
 )
 
-// target is one API (algod or indexer) to generate.
-type target struct {
-	spec   string
-	compat apiCompat
-	api    *API
+// generator generates an SDK's code in sdkDir from the parsed APIs, in order (algod before
+// indexer); either may be absent.
+type generator func(sdkDir string, apis []*spec.API) error
+
+// languages maps each language argument to its generator.
+var languages = map[string]generator{
+	"go":         golang.Generate,
+	"java":       java.Generate,
+	"typescript": typescript.Generate,
+	"python":     python.Generate,
 }
 
-// languages maps each -lang value to its generator. A generator receives the parsed targets in
-// order (algod before indexer); either may be absent.
-var languages = map[string]func(sdkDir string, targets []*target) error{
-	"go":         runGo,
-	"java":       runJava,
-	"typescript": runTypeScript,
-	"python":     runPython,
-}
+const name = "algorand-oas3-generator"
 
 func main() {
-	lang := flag.String("lang", "go", "SDK language: "+strings.Join(languageNames(), ", "))
-	algodSpec := flag.String("algod", "", "path to algod.oas3.yml")
-	indexerSpec := flag.String("indexer", "", "path to indexer.oas2.json or indexer.oas3.yml")
-	// With only one spec, stale shared model files are kept because the other API may still use
-	// them.
-	sdkDir := flag.String("sdk", "", "root of the SDK repository")
-	flag.Parse()
-	gen, ok := languages[*lang]
-	if *sdkDir == "" || (*algodSpec == "" && *indexerSpec == "") || !ok {
-		flag.Usage()
-		os.Exit(2)
-	}
-	if err := run(gen, *algodSpec, *indexerSpec, *sdkDir); err != nil {
-		fmt.Fprintln(os.Stderr, "algorand-oas3-generator:", err)
-		os.Exit(1)
-	}
-}
-
-func languageNames() []string {
 	names := make([]string, 0, len(languages))
 	for n := range languages {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	return names
+	usage := func() {
+		fmt.Fprintf(os.Stderr, "usage: %s <%s> -sdk dir [-algod spec] [-indexer spec]\n", name, strings.Join(names, "|"))
+	}
+	if len(os.Args) < 2 || languages[os.Args[1]] == nil {
+		usage()
+		os.Exit(2)
+	}
+	lang := os.Args[1]
+
+	fs := flag.NewFlagSet(name+" "+lang, flag.ExitOnError)
+	fs.Usage = func() {
+		usage()
+		fs.PrintDefaults()
+	}
+	algodSpec := fs.String("algod", "", "path to algod.oas3.yml")
+	indexerSpec := fs.String("indexer", "", "path to indexer.oas2.json or indexer.oas3.yml")
+	// With only one spec, stale shared model files are kept because the other API may still use
+	// them.
+	sdkDir := fs.String("sdk", "", "root of the SDK repository")
+	fs.Parse(os.Args[2:])
+	if *sdkDir == "" || (*algodSpec == "" && *indexerSpec == "") || fs.NArg() > 0 {
+		fs.Usage()
+		os.Exit(2)
+	}
+	if err := run(languages[lang], *algodSpec, *indexerSpec, *sdkDir); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", name, err)
+		os.Exit(1)
+	}
 }
 
-func run(gen func(string, []*target) error, algodSpec, indexerSpec, sdkDir string) error {
-	var targets []*target
-	for _, t := range []*target{{spec: algodSpec, compat: algodCompat}, {spec: indexerSpec, compat: indexerCompat}} {
-		if t.spec != "" {
-			targets = append(targets, t)
-		}
-	}
+// run loads the given specs (an empty path skips that API) and runs gen on them.
+func run(gen generator, algodSpec, indexerSpec, sdkDir string) error {
 	// Parse every spec before touching the output directories.
-	for _, t := range targets {
-		api, err := load(t.spec, t.compat)
+	var apis []*spec.API
+	for _, t := range []struct {
+		path   string
+		compat spec.Compat
+	}{{algodSpec, spec.AlgodCompat}, {indexerSpec, spec.IndexerCompat}} {
+		if t.path == "" {
+			continue
+		}
+		api, err := spec.Load(t.path, t.compat)
 		if err != nil {
 			return err
 		}
-		t.api = api
+		apis = append(apis, api)
 	}
-	return gen(sdkDir, targets)
-}
-
-func load(path string, compat apiCompat) (*API, error) {
-	doc, err := loadSpec(path, compat)
-	if err != nil {
-		return nil, err
-	}
-	api, err := parse(doc, compat)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return api, nil
+	return gen(sdkDir, apis)
 }

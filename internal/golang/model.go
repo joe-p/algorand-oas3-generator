@@ -1,13 +1,15 @@
-package main
+package golang
 
 import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/joe-p/algorand-oas3-generator/internal/spec"
 )
 
 // modelFieldType returns the Go type of a model field.
-func modelFieldType(p TypeDef) (string, error) {
+func modelFieldType(p spec.TypeDef) (string, error) {
 	prefix := ""
 	if p.ArrayType != "" {
 		prefix = "[]"
@@ -45,11 +47,11 @@ func modelFieldType(p TypeDef) (string, error) {
 
 var sdkTypesRE = regexp.MustCompile(`^(\[\])?types\.`)
 
-func modelFilename(def StructDef) string {
-	return upperCamelToUnderscore(capitalize(def.Name)) + ".go"
+func modelFilename(def spec.StructDef) string {
+	return spec.UpperCamelToUnderscore(spec.Capitalize(def.Name)) + ".go"
 }
 
-func genModel(def StructDef) (string, error) {
+func genModel(def spec.StructDef) (string, error) {
 	var b strings.Builder
 	b.WriteString("package models\n\n")
 
@@ -68,7 +70,7 @@ func genModel(def StructDef) (string, error) {
 	}
 
 	if def.HasDoc {
-		fmt.Fprintf(&b, "// %s\n", formatDoc(def.Name+" "+uncapitalize(def.Doc), "// "))
+		fmt.Fprintf(&b, "// %s\n", spec.FormatDoc(def.Name+" "+spec.Uncapitalize(def.Doc), "// "))
 	} else {
 		fmt.Fprintf(&b, "// %s defines a model for %s.\n", def.Name, def.Name)
 	}
@@ -77,12 +79,12 @@ func genModel(def StructDef) (string, error) {
 		if i > 0 {
 			b.WriteString("\n")
 		}
-		name := modelParamNameMapper(kebabToUpperCamel(p.PropertyName))
+		name := modelParamNameMapper(spec.KebabToUpperCamel(p.PropertyName))
 		omit := ",omitempty"
 		if p.Required {
 			omit = ""
 		}
-		fmt.Fprintf(&b, "\t// %s\n", formatDoc(name+" "+uncapitalize(p.Doc), "\t// "))
+		fmt.Fprintf(&b, "\t// %s\n", spec.FormatDoc(name+" "+spec.Uncapitalize(p.Doc), "\t// "))
 		fmt.Fprintf(&b, "\t%s %s `json:\"%s%s\"`\n", name, fields[i], p.PropertyName, omit)
 	}
 	b.WriteString("}\n")

@@ -1,48 +1,32 @@
-package main
+package java
 
 import (
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/joe-p/algorand-oas3-generator/internal/snapshot"
+	"github.com/joe-p/algorand-oas3-generator/internal/spec"
 )
 
-// generateJavaTo runs the Java generator on spec in an empty SDK directory and returns the
-// generated files by path relative to the v2 client directory.
-func generateJavaTo(t *testing.T, spec string) map[string]string {
+// generateJavaTo runs the Java generator on the test spec name in an empty SDK directory and
+// returns the generated files by path relative to the v2 client directory.
+func generateJavaTo(t *testing.T, name string) map[string]string {
 	t.Helper()
-	api, err := load(spec, testCompat)
-	if err != nil {
-		t.Fatal(err)
-	}
 	sdk := t.TempDir()
-	if err := runJava(sdk, []*target{{spec: spec, compat: testCompat, api: api}}); err != nil {
+	if err := Generate(sdk, []*spec.API{snapshot.Load(t, name)}); err != nil {
 		t.Fatal(err)
 	}
-	return readTree(t, javaDir(sdk))
+	return snapshot.ReadTree(t, javaDir(sdk))
 }
 
-// TestSnapshotJava checks the Java code generated for testdata/api.oas3.json against
-// testdata/snapshot-java, and that the Swagger 2.0 form of the spec generates the same code.
-func TestSnapshotJava(t *testing.T) {
-	snapshot := filepath.Join("testdata", "snapshot-java")
-	got := generateJavaTo(t, filepath.Join("testdata", "api.oas3.json"))
-	if *update {
-		if err := os.RemoveAll(snapshot); err != nil {
-			t.Fatal(err)
-		}
-		for rel, src := range got {
-			path := filepath.Join(snapshot, filepath.FromSlash(rel))
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	compareTrees(t, "api.oas3.json", readTree(t, snapshot), got)
-	compareTrees(t, "api.oas2.json", got, generateJavaTo(t, filepath.Join("testdata", "api.oas2.json")))
+// TestSnapshot checks the Java code generated for api.oas3.json against testdata/snapshot, and
+// that the Swagger 2.0 form of the spec generates the same code.
+func TestSnapshot(t *testing.T) {
+	got := generateJavaTo(t, "api.oas3.json")
+	snapshot.Check(t, "api.oas3.json", got)
+	snapshot.Compare(t, "api.oas2.json", got, generateJavaTo(t, "api.oas2.json"))
 }
 
 // TestJavaEnumsMerge checks that regenerating Enums.java keeps the values of the existing file,

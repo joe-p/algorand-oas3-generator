@@ -1,4 +1,8 @@
-package main
+// Package java generates java-algorand-sdk's v2 client: the models in model, the query classes
+// in algod and indexer, AlgodClient and IndexerClient in common, and model/Enums.java. It ports
+// the "java" command of github.com/algorand/generator (JavaGenerator.java and the Java-specific
+// parts of OpenApiParser.java), whose output the SDK's public API depends on.
+package java
 
 import (
 	"fmt"
@@ -7,12 +11,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-)
 
-// This file generates java-algorand-sdk's v2 client: the models in model, the query classes in
-// algod and indexer, AlgodClient and IndexerClient in common, and model/Enums.java. It ports the
-// "java" command of github.com/algorand/generator (JavaGenerator.java and the Java-specific parts
-// of OpenApiParser.java), whose output the SDK's public API depends on.
+	"github.com/joe-p/algorand-oas3-generator/internal/spec"
+)
 
 const javaTab = "    "
 
@@ -35,20 +36,20 @@ type javaAPI struct {
 	tokenOptional bool
 }
 
-func javaAPIFor(compat apiCompat) javaAPI {
+func javaAPIFor(api *spec.API) javaAPI {
 	// The algod token is required, so only the indexer client has a constructor without one.
-	if compat.pkg == "algod" {
-		return javaAPI{clientName: "AlgodClient", tokenName: compat.authHeader}
+	if api.Name == "algod" {
+		return javaAPI{clientName: "AlgodClient", tokenName: api.AuthHeader}
 	}
-	return javaAPI{clientName: "IndexerClient", tokenName: compat.authHeader, tokenOptional: true}
+	return javaAPI{clientName: "IndexerClient", tokenName: api.AuthHeader, tokenOptional: true}
 }
 
 func javaDir(sdkDir string, parts ...string) string {
 	return filepath.Join(append([]string{sdkDir, "src", "main", "java", "com", "algorand", "algosdk", "v2", "client"}, parts...)...)
 }
 
-// runJava generates java-algorand-sdk's v2 client.
-func runJava(sdkDir string, targets []*target) error {
+// Generate generates java-algorand-sdk's v2 client in sdkDir from apis, algod before indexer.
+func Generate(sdkDir string, apis []*spec.API) error {
 	modelDir := javaDir(sdkDir, "model")
 	enumsPath := filepath.Join(modelDir, "Enums.java")
 	enums, err := loadJavaEnums(enumsPath)
@@ -56,35 +57,35 @@ func runJava(sdkDir string, targets []*target) error {
 		return err
 	}
 
-	if len(targets) == 2 {
+	if len(apis) == 2 {
 		if err := javaClean(modelDir); err != nil {
 			return err
 		}
 	}
-	for _, t := range targets {
-		if err := javaClean(javaDir(sdkDir, t.compat.pkg)); err != nil {
+	for _, api := range apis {
+		if err := javaClean(javaDir(sdkDir, api.Name)); err != nil {
 			return err
 		}
 	}
 
 	files := map[string]string{}
-	for i, t := range targets {
+	for i, api := range apis {
 		// The Java generator ran once per API and read the previous run's Enums.java back,
 		// which kept each enum's values but not its documentation.
 		if i > 0 {
 			enums.dropDocs()
 		}
 		g := &javaGen{
-			api:      javaAPIFor(t.compat),
-			pkg:      t.compat.pkg,
+			api:      javaAPIFor(api),
+			pkg:      api.Name,
 			modelDir: modelDir,
-			queryDir: javaDir(sdkDir, t.compat.pkg),
-			client:   javaDir(sdkDir, "common", javaAPIFor(t.compat).clientName+".java"),
+			queryDir: javaDir(sdkDir, api.Name),
+			client:   javaDir(sdkDir, "common", javaAPIFor(api).clientName+".java"),
 			enums:    enums,
 			files:    files,
 		}
-		if err := g.generate(t.api); err != nil {
-			return fmt.Errorf("%s: %w", t.compat.pkg, err)
+		if err := g.generate(api); err != nil {
+			return fmt.Errorf("%s: %w", api.Name, err)
 		}
 	}
 	files[enumsPath] = enums.file()
@@ -136,13 +137,13 @@ type javaGen struct {
 
 	// pending is the model whose file the Java generator had not yet written. Its enums are
 	// recorded when it is written, which affects the merged enum documentation.
-	pending *StructDef
+	pending *spec.StructDef
 }
 
-func (g *javaGen) generate(api *API) error {
+func (g *javaGen) generate(api *spec.API) error {
 	// Schemas are processed in name order, enums and models interleaved, then responses, then
 	// queries. A model is written when the next one starts, and the last one at the end.
-	var schemaModels, responseModels []StructDef
+	var schemaModels, responseModels []spec.StructDef
 	for _, m := range api.Models {
 		if m.FromResponse {
 			responseModels = append(responseModels, m)
@@ -184,7 +185,7 @@ func (g *javaGen) generate(api *API) error {
 	return nil
 }
 
-func (g *javaGen) startModel(def *StructDef) error {
+func (g *javaGen) startModel(def *spec.StructDef) error {
 	if g.pending != nil {
 		if err := g.writeModel(*g.pending); err != nil {
 			return err
@@ -205,10 +206,10 @@ type jtype struct {
 	enumValues []string
 }
 
-func (t jtype) is(kind string) bool { return contains(t.kinds, kind) }
+func (t jtype) is(kind string) bool { return spec.Contains(t.kinds, kind) }
 
 // javaTypeOf follows OpenApiParser.getType of the Java generator, with asObject set.
-func javaTypeOf(td *TypeDef) jtype {
+func javaTypeOf(td *spec.TypeDef) jtype {
 	if td.Enum != nil {
 		return jtype{name: "Enums." + javaCamel(td.PropertyName, true), raw: td.Type, kinds: []string{"enum"}, enumValues: td.Enum}
 	}
@@ -310,7 +311,7 @@ func javaComment(comment, tab string, full bool) string {
 			}
 			continue
 		}
-		n := utf16Len(tok)
+		n := spec.UTF16Len(tok)
 		if line+n > 80 {
 			line = 0
 			b.WriteString("\n" + tab + " *")
@@ -403,7 +404,7 @@ func (im javaImports) setImportOf(t jtype, forModel bool) {
 }
 
 // writeModel ports JavaModelWriter. A model without properties gets no file.
-func (g *javaGen) writeModel(def StructDef) error {
+func (g *javaGen) writeModel(def spec.StructDef) error {
 	if len(def.Props) == 0 {
 		return nil
 	}
@@ -420,7 +421,7 @@ func (g *javaGen) writeModel(def StructDef) error {
 	b.WriteString("public class " + className + " extends PathResponse {\n\n")
 
 	// Properties are ordered by Java name; a later property replaces one with the same name.
-	byName := map[string]TypeDef{}
+	byName := map[string]spec.TypeDef{}
 	for _, p := range def.Props {
 		byName[javaCamel(p.PropertyName, false)] = p
 	}
@@ -459,7 +460,7 @@ func (g *javaGen) writeModel(def StructDef) error {
 }
 
 // writeProperty ports JavaModelWriter.getPropertyWithJsonSetter.
-func (g *javaGen) writeProperty(b *strings.Builder, imports javaImports, p TypeDef, t jtype) error {
+func (g *javaGen) writeProperty(b *strings.Builder, imports javaImports, p spec.TypeDef, t jtype) error {
 	prop := p.PropertyName
 	name := javaCamel(prop, false)
 	if t.is("getterSetter") {
@@ -545,13 +546,13 @@ func (g *javaGen) writeProperty(b *strings.Builder, imports javaImports, p TypeD
 
 // javaParam is a query parameter with its location.
 type javaParam struct {
-	TypeDef
+	spec.TypeDef
 	inQuery, inPath, inBody bool
 }
 
 // writeQuery ports JavaQueryWriter. It appends the query's client method to entries and its
 // import to imports.
-func (g *javaGen) writeQuery(qd QueryDef, clientImports, entries *strings.Builder) error {
+func (g *javaGen) writeQuery(qd spec.QueryDef, clientImports, entries *strings.Builder) error {
 	className := javaCamel(qd.Name, true)
 	discAndPath := qd.Description + "\n" + qd.Path
 
@@ -838,7 +839,7 @@ func (e *javaEnums) store(propName, doc string, values []string) {
 	}
 	en.doc = doc
 	for _, v := range values {
-		if !contains(en.values, v) {
+		if !spec.Contains(en.values, v) {
 			en.values = append(en.values, v)
 		}
 	}

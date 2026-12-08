@@ -1,66 +1,49 @@
-package main
+package python
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/joe-p/algorand-oas3-generator/internal/snapshot"
+	"github.com/joe-p/algorand-oas3-generator/internal/spec"
 )
 
 // pyTestCompat exercises the legacy parameter order and a retired property.
 var pyTestCompat = pyCompat{
 	legacyParams: map[string][]string{"Account": {"status", "address", "retired", "amount"}},
 	retiredProps: map[string]pyProp{
-		"Account.retired": {TypeDef: TypeDef{PropertyName: "retired", Doc: "A property the spec dropped."}, Attr: "retired", PyType: "str"},
+		"Account.retired": {TypeDef: spec.TypeDef{PropertyName: "retired", Doc: "A property the spec dropped."}, Attr: "retired", PyType: "str"},
 	},
 }
 
-// TestSnapshotPython checks the Python models generated for testdata/api.oas3.json against
-// testdata/snapshot-python, and that the Swagger 2.0 form of the spec generates the same code.
-// The snapshot is black-formatted: `black -l 79 --check testdata/snapshot-python` must pass.
-func TestSnapshotPython(t *testing.T) {
-	snapshot := filepath.Join("testdata", "snapshot-python")
-	gen := func(spec string) map[string]string {
-		api, err := load(filepath.Join("testdata", spec), testCompat)
-		if err != nil {
-			t.Fatal(err)
-		}
-		files, err := genPython([]*API{api}, pyTestCompat)
+// TestSnapshot checks the Python models generated for api.oas3.json against testdata/snapshot,
+// and that the Swagger 2.0 form of the spec generates the same code. The snapshot is
+// black-formatted: `black -l 79 --check testdata/snapshot` must pass.
+func TestSnapshot(t *testing.T) {
+	gen := func(name string) map[string]string {
+		files, err := genPython([]*spec.API{snapshot.Load(t, name)}, pyTestCompat)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return files
 	}
 	got := gen("api.oas3.json")
-	if *update {
-		if err := os.RemoveAll(snapshot); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.MkdirAll(snapshot, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		for name, src := range got {
-			if err := os.WriteFile(filepath.Join(snapshot, name), []byte(src), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	compareTrees(t, "api.oas3.json", readTree(t, snapshot), got)
-	compareTrees(t, "api.oas2.json", got, gen("api.oas2.json"))
+	snapshot.Check(t, "api.oas3.json", got)
+	snapshot.Compare(t, "api.oas2.json", got, gen("api.oas2.json"))
 }
 
 // TestMergePyModels checks that a model in both APIs gets the union of their properties, with
 // the first API's definition of a shared property.
 func TestMergePyModels(t *testing.T) {
-	algod := &API{Models: []StructDef{{Name: "Account", Props: []TypeDef{
+	algod := &spec.API{Models: []spec.StructDef{{Name: "Account", Props: []spec.TypeDef{
 		{PropertyName: "shared", Type: "integer", Doc: "algod"},
 		{PropertyName: "z-algod-only", Type: "string"},
 	}}}}
-	indexer := &API{Models: []StructDef{{Name: "Account", Props: []TypeDef{
+	indexer := &spec.API{Models: []spec.StructDef{{Name: "Account", Props: []spec.TypeDef{
 		{PropertyName: "a-indexer-only", Type: "boolean"},
 		{PropertyName: "shared", Type: "string", Doc: "indexer"},
 	}}}}
-	models, err := mergePyModels([]*API{algod, indexer}, pyCompat{legacyParams: map[string][]string{"Account": {"z_algod_only"}}})
+	models, err := mergePyModels([]*spec.API{algod, indexer}, pyCompat{legacyParams: map[string][]string{"Account": {"z_algod_only"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +56,7 @@ func TestMergePyModels(t *testing.T) {
 		t.Errorf("got %v (positional %d), want %v (positional 1)", got, models[0].Positional, want)
 	}
 
-	if _, err := mergePyModels([]*API{algod}, pyCompat{legacyParams: map[string][]string{"Account": {"gone"}}}); err == nil {
+	if _, err := mergePyModels([]*spec.API{algod}, pyCompat{legacyParams: map[string][]string{"Account": {"gone"}}}); err == nil {
 		t.Error("a legacy parameter missing from the spec was not reported")
 	}
 }

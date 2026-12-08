@@ -1,4 +1,4 @@
-package main
+package spec
 
 import (
 	"fmt"
@@ -19,7 +19,7 @@ var httpMethods = map[string]bool{
 // Swagger 2.0 is accepted because indexer.oas3.yml is converted from indexer.oas2.json by a
 // converter that inlines response references and drops the format of byte arrays, both of
 // which change the generated SDK.
-func loadSpec(path string, compat apiCompat) (*Obj, error) {
+func loadSpec(path string, compat Compat) (*Obj, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -50,13 +50,13 @@ func loadSpec(path string, compat apiCompat) (*Obj, error) {
 //   - A $ref to a component schema with x-algorand-format becomes an inline schema holding only
 //     the type, the hint, and a description, because the SDK maps the hint to a hand-written
 //     type. A description next to the $ref replaces the schema's own.
-//   - A $ref to a schema listed in apiCompat.untypedSchemas becomes its JSON type and
+//   - A $ref to a schema listed in Compat.untypedSchemas becomes its JSON type and
 //     description alone.
-//   - Enums listed in apiCompat.ignoredEnums are removed.
+//   - Enums listed in Compat.ignoredEnums are removed.
 //   - A parameter's schema keywords move onto the parameter.
 //   - A requestBody becomes a parameter with "in": "body".
 //   - A response's content becomes a single schema.
-func normalize(doc *Obj, compat apiCompat) error {
+func normalize(doc *Obj, compat Compat) error {
 	schemas := doc.Obj("components").Obj("schemas")
 
 	inline := map[string]*Obj{}
@@ -177,9 +177,9 @@ func normalize(doc *Obj, compat apiCompat) error {
 	return dropIntegerFormats(doc, compat)
 }
 
-// dropIntegerFormats applies apiCompat.dropGoTypedIntegerFormats, keptIntegerFormats, and
+// dropIntegerFormats applies Compat.dropGoTypedIntegerFormats, keptIntegerFormats, and
 // droppedFormats to a normalized document.
-func dropIntegerFormats(doc *Obj, compat apiCompat) error {
+func dropIntegerFormats(doc *Obj, compat Compat) error {
 	if compat.dropGoTypedIntegerFormats {
 		kept := map[*Obj]bool{}
 		for _, k := range compat.keptIntegerFormats {

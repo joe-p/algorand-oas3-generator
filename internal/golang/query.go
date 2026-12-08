@@ -1,26 +1,28 @@
-package main
+package golang
 
 import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/joe-p/algorand-oas3-generator/internal/spec"
 )
 
 // query wraps a QueryDef with the SDK names derived from it.
 type query struct {
-	QueryDef
+	spec.QueryDef
 	compat apiCompat
 	// Type is the SDK's query type name.
 	Type string
 }
 
-func newQuery(q QueryDef, compat apiCompat) query {
-	return query{QueryDef: q, compat: compat, Type: queryTypeMapper(capitalize(q.Name))}
+func newQuery(q spec.QueryDef, compat apiCompat) query {
+	return query{QueryDef: q, compat: compat, Type: queryTypeMapper(spec.Capitalize(q.Name))}
 }
 
-func (q query) skipped() bool { return contains(q.compat.querySkip, q.Type) }
+func (q query) skipped() bool { return spec.Contains(q.compat.querySkip, q.Type) }
 
-func (q query) filename() string { return uncapitalize(q.Name) + ".go" }
+func (q query) filename() string { return spec.Uncapitalize(q.Name) + ".go" }
 
 // returnType is the Go type the generic Do method returns.
 func (q query) returnType() string {
@@ -32,7 +34,7 @@ func (q query) returnType() string {
 
 // paramGoType returns the Go type of a path, body, or query parameter. setter selects the type
 // that the client method or setter takes rather than the one stored in the query.
-func paramGoType(p TypeDef, setter bool) (string, error) {
+func paramGoType(p spec.TypeDef, setter bool) (string, error) {
 	switch {
 	case p.AlgorandFormat == "RFC3339 String":
 		return "string", nil
@@ -60,7 +62,7 @@ func paramGoType(p TypeDef, setter bool) (string, error) {
 }
 
 // queryParamType is the type a query parameter's setter takes.
-func (q query) queryParamType(p TypeDef, setter bool) (string, error) {
+func (q query) queryParamType(p spec.TypeDef, setter bool) (string, error) {
 	if isBoxNameSpecialCase(q.Type, p) {
 		return "[]byte", nil
 	}
@@ -70,10 +72,10 @@ func (q query) queryParamType(p TypeDef, setter bool) (string, error) {
 // queryParamName is the Go name of a query parameter's field (setter false) or of its setter
 // method and client argument (setter true). A required parameter's setter is unexported, because
 // the client method that creates the query takes the value.
-func (q query) queryParamName(p TypeDef, setter bool) string {
-	name := kebabToUpperCamel(p.PropertyName)
+func (q query) queryParamName(p spec.TypeDef, setter bool) string {
+	name := spec.KebabToUpperCamel(p.PropertyName)
 	if p.Required && setter {
-		name = kebabToCamel(p.PropertyName)
+		name = spec.KebabToCamel(p.PropertyName)
 	}
 	return queryParamTypeNameMapper(q.Type, strings.ReplaceAll(name, "Id", "ID"))
 }
@@ -95,7 +97,7 @@ func (q query) pathExpr() string {
 		}
 		if strings.HasPrefix(part, "{") && strings.HasSuffix(part, "}") {
 			format.WriteString("/%s")
-			args = append(args, "s."+kebabToCamel(part[1:len(part)-1]))
+			args = append(args, "s."+spec.KebabToCamel(part[1:len(part)-1]))
 		} else {
 			format.WriteString("/" + part)
 		}
@@ -134,7 +136,7 @@ func genQuery(q query) (string, error) {
 	if strings.Contains(returnType, "model") && q.Type != "GetLedgerStateDelta" && q.Type != "GetLedgerStateDeltaForTransactionGroup" {
 		sdk = append(sdk, "github.com/algorand/go-algorand-sdk/v2/client/v2/common/models")
 	}
-	if contains(queriesReturningSDKTypes, q.Type) {
+	if spec.Contains(queriesReturningSDKTypes, q.Type) {
 		sdk = append(sdk, "github.com/algorand/go-algorand-sdk/v2/types")
 	}
 	for _, p := range q.BodyParams {
@@ -163,7 +165,7 @@ func genQuery(q query) (string, error) {
 		w("type %s struct {\n", paramsType)
 		for _, p := range q.QueryParams {
 			name := q.queryParamName(p, false)
-			w("\n\t// %s\n", formatDoc(name+" "+uncapitalize(p.Doc), "\t// "))
+			w("\n\t// %s\n", spec.FormatDoc(name+" "+spec.Uncapitalize(p.Doc), "\t// "))
 			switch {
 			case p.ArrayType == "string":
 				w("\t%s []string `url:\"%s,omitempty,comma\"`\n", name, p.PropertyName)
@@ -181,9 +183,9 @@ func genQuery(q query) (string, error) {
 	}
 
 	// Query struct.
-	w("\n// %s\n", formatDoc(q.Type+" "+uncapitalize(q.Description), "// "))
+	w("\n// %s\n", spec.FormatDoc(q.Type+" "+spec.Uncapitalize(q.Description), "// "))
 	w("type %s struct {\n\tc *Client\n", q.Type)
-	for i, group := range [][]TypeDef{q.PathParams, q.BodyParams} {
+	for i, group := range [][]spec.TypeDef{q.PathParams, q.BodyParams} {
 		if len(group) > 0 {
 			w("\n")
 		}
@@ -193,7 +195,7 @@ func genQuery(q query) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			w("\t%s %s\n", kebabToCamel(p.PropertyName), t)
+			w("\t%s %s\n", spec.KebabToCamel(p.PropertyName), t)
 		}
 	}
 	if hasParams {
@@ -208,13 +210,13 @@ func genQuery(q query) (string, error) {
 		if name == "Format" {
 			continue
 		}
-		doc := formatDoc(name+" "+uncapitalize(p.Doc), "// ")
+		doc := spec.FormatDoc(name+" "+spec.Uncapitalize(p.Doc), "// ")
 		if p.AlgorandFormat == "RFC3339 String" {
 			t, err := paramGoType(p, false)
 			if err != nil {
 				return "", err
 			}
-			w("\n// %s\n", formatDoc(name+"String "+uncapitalize(p.Doc), "// "))
+			w("\n// %s\n", spec.FormatDoc(name+"String "+spec.Uncapitalize(p.Doc), "// "))
 			w("func (s *%s) %sString(%s %s) *%s {\n\ts.p.%s = %s\n\n\treturn s\n}\n", q.Type, name, name, t, q.Type, field, name)
 			w("\n// %s\n", doc)
 			w("func (s *%s) %s(%s time.Time) *%s {\n\t%sStr := %s.Format(time.RFC3339)\n\n\treturn s.%sString(%sStr)\n}\n",

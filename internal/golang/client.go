@@ -1,8 +1,10 @@
-package main
+package golang
 
 import (
 	"fmt"
 	"strings"
+
+	"github.com/joe-p/algorand-oas3-generator/internal/spec"
 )
 
 const clientHeader = `package %s
@@ -95,7 +97,7 @@ func genClient(queries []query, compat apiCompat) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			name := kebabToCamel(p.PropertyName)
+			name := spec.KebabToCamel(p.PropertyName)
 			args = append(args, name+" "+t)
 			init = append(init, name+": "+name)
 		}
@@ -104,7 +106,7 @@ func genClient(queries []query, compat apiCompat) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			name := kebabToCamel(p.PropertyName)
+			name := spec.KebabToCamel(p.PropertyName)
 			args = append(args, name+" "+t)
 			init = append(init, name+": "+name)
 		}

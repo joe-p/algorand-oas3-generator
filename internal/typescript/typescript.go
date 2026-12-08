@@ -1,4 +1,7 @@
-package main
+// Package typescript generates js-algorand-sdk's src/client/v2/{algod,indexer}/models/types.ts.
+// It is a port of typescript_templates/model.vm of the Java generator
+// (github.com/algorand/generator). Only the models are generated; the clients are hand-written.
+package typescript
 
 import (
 	"fmt"
@@ -7,22 +10,20 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/joe-p/algorand-oas3-generator/internal/spec"
 )
 
-// This file generates js-algorand-sdk's src/client/v2/{algod,indexer}/models/types.ts. It is a
-// port of typescript_templates/model.vm of the Java generator. Only the models are generated;
-// the clients are hand-written.
-
-// runTypeScript writes each API's types.ts and then formats them with the SDK's prettier, as the
-// SDK's own formatting step would.
-func runTypeScript(sdkDir string, targets []*target) error {
+// Generate writes each API's types.ts in sdkDir and then formats them with the SDK's prettier,
+// as the SDK's own formatting step would.
+func Generate(sdkDir string, apis []*spec.API) error {
 	var written []string
-	for _, t := range targets {
-		src, err := genTSModels(t.api.Models, t.compat.pkg == "indexer")
+	for _, api := range apis {
+		src, err := genTSModels(api.Models, api.Name == "indexer")
 		if err != nil {
-			return fmt.Errorf("%s: %w", t.compat.pkg, err)
+			return fmt.Errorf("%s: %w", api.Name, err)
 		}
-		path := filepath.Join(sdkDir, "src", "client", "v2", t.compat.pkg, "models", "types.ts")
+		path := filepath.Join(sdkDir, "src", "client", "v2", api.Name, "models", "types.ts")
 		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 			return err
 		}
@@ -51,23 +52,23 @@ func formatWith(sdkDir, tool, manual string, files []string, args ...string) err
 
 // tsModel holds what the templates compute for one model.
 type tsModel struct {
-	def       StructDef
+	def       spec.StructDef
 	overrides map[string]string
 }
 
-func (m tsModel) override(p TypeDef) string { return m.overrides[m.def.Name+"_"+tsName(p)] }
+func (m tsModel) override(p spec.TypeDef) string { return m.overrides[m.def.Name+"_"+tsName(p)] }
 
 // tsName is the TypeScript field name of a property.
-func tsName(p TypeDef) string {
-	return kebabToCamel(strings.ReplaceAll(p.PropertyName, "_", "-"))
+func tsName(p spec.TypeDef) string {
+	return spec.KebabToCamel(strings.ReplaceAll(p.PropertyName, "_", "-"))
 }
 
-func genTSModels(models []StructDef, indexer bool) (string, error) {
+func genTSModels(models []spec.StructDef, indexer bool) (string, error) {
 	overrides := tsAlgodOverrides
 	if indexer {
 		overrides = tsIndexerOverrides
 	}
-	sorted := append([]StructDef(nil), models...)
+	sorted := append([]spec.StructDef(nil), models...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
 
 	var b strings.Builder
@@ -101,8 +102,8 @@ import { UntypedValue } from '../../untypedmodel.js';
 
 // propsRequiredFirst returns the properties with required ones first, keeping their order
 // otherwise.
-func propsRequiredFirst(props []TypeDef) []TypeDef {
-	sorted := append([]TypeDef(nil), props...)
+func propsRequiredFirst(props []spec.TypeDef) []spec.TypeDef {
+	sorted := append([]spec.TypeDef(nil), props...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Required && !sorted[j].Required })
 	return sorted
 }
@@ -114,7 +115,7 @@ func (m tsModel) write(b *strings.Builder) error {
 
 	type field struct {
 		name, argType, fieldType, schema, assign, toData, fromData string
-		p                                                          TypeDef
+		p                                                          spec.TypeDef
 	}
 	fields := make([]field, len(props))
 	for i, p := range props {
@@ -138,7 +139,7 @@ func (m tsModel) write(b *strings.Builder) error {
 	}
 
 	if def.HasDoc {
-		w("/**\n * %s\n */\n", formatDoc(def.Doc, " * "))
+		w("/**\n * %s\n */\n", spec.FormatDoc(def.Doc, " * "))
 	}
 	w("export class %s implements Encodable {\n\n", def.Name)
 	w(`  private static encodingSchemaValue: Schema | undefined;
@@ -159,14 +160,14 @@ func (m tsModel) write(b *strings.Builder) error {
 `)
 	for _, f := range fields {
 		if f.p.Doc != "" {
-			w("  /**\n   * %s\n   */\n", formatDoc(f.p.Doc, "   * "))
+			w("  /**\n   * %s\n   */\n", spec.FormatDoc(f.p.Doc, "   * "))
 		}
 		w("  public %s%s: %s;\n\n", f.name, tsOptional(f.p), f.fieldType)
 	}
 
 	w("  /**\n   * Creates a new `%s` object.\n", def.Name)
 	for _, f := range fields {
-		w("   * @param %s - %s\n", f.name, formatDoc(f.p.Doc, "   * "))
+		w("   * @param %s - %s\n", f.name, spec.FormatDoc(f.p.Doc, "   * "))
 	}
 	w("   */\n")
 	// The SDK's constructors take an object whenever the model has properties, so that adding or
@@ -221,7 +222,7 @@ func (m tsModel) write(b *strings.Builder) error {
 	return nil
 }
 
-func tsOptional(p TypeDef) string {
+func tsOptional(p spec.TypeDef) string {
 	if p.Required {
 		return ""
 	}
@@ -229,7 +230,7 @@ func tsOptional(p TypeDef) string {
 }
 
 // sdkType is the TypeScript type of a field (arg false) or of its constructor argument (arg true).
-func (m tsModel) sdkType(p TypeDef, arg bool) (string, error) {
+func (m tsModel) sdkType(p spec.TypeDef, arg bool) (string, error) {
 	override := m.override(p)
 	pick := func(argType, fieldType string) string {
 		if arg {
@@ -278,13 +279,13 @@ func (m tsModel) sdkType(p TypeDef, arg bool) (string, error) {
 	return t, nil
 }
 
-func tsUnhandled(what string, p TypeDef) error {
+func tsUnhandled(what string, p spec.TypeDef) error {
 	return fmt.Errorf("unhandled %s for %q: ref=%q type=%q arrayType=%q format=%q algorandFormat=%q",
 		what, p.PropertyName, p.RefType, p.Type, p.ArrayType, p.Format, p.AlgorandFormat)
 }
 
 // schema is the expression for a property's encoding schema.
-func (m tsModel) schema(p TypeDef) (string, error) {
+func (m tsModel) schema(p spec.TypeDef) (string, error) {
 	var s string
 	switch {
 	case p.AlgorandFormat == "BlockHeader":
@@ -326,7 +327,7 @@ func (m tsModel) schema(p TypeDef) (string, error) {
 }
 
 // tsIsClassType reports whether a property's type is a generated model class.
-func tsIsClassType(p TypeDef) bool {
+func tsIsClassType(p spec.TypeDef) bool {
 	switch {
 	case p.AlgorandFormat == "SignedTransaction", p.AlgorandFormat == "Address",
 		p.AlgorandFormat == "BlockHeader", p.AlgorandFormat == "StateDelta", p.AlgorandFormat == "uint64",
@@ -339,7 +340,7 @@ func tsIsClassType(p TypeDef) bool {
 }
 
 // tsIsPrimitive reports whether a property's value is encoded as is.
-func tsIsPrimitive(p TypeDef) bool {
+func tsIsPrimitive(p spec.TypeDef) bool {
 	switch {
 	case p.AlgorandFormat == "uint64" || p.Type == "integer" || p.ArrayType == "integer":
 		return true
@@ -352,7 +353,7 @@ func tsIsPrimitive(p TypeDef) bool {
 }
 
 // tsConstructorAssign is the expression that converts a constructor argument to the field type.
-func tsConstructorAssign(name, argType, fieldType string, p TypeDef) (string, error) {
+func tsConstructorAssign(name, argType, fieldType string, p spec.TypeDef) (string, error) {
 	ifDefined := func(expr string) string {
 		if p.Required {
 			return expr
@@ -385,7 +386,7 @@ func tsConstructorAssign(name, argType, fieldType string, p TypeDef) (string, er
 }
 
 // tsToEncodingData is the expression for a field's value in toEncodingData.
-func tsToEncodingData(p TypeDef) string {
+func tsToEncodingData(p spec.TypeDef) string {
 	value := "this." + tsName(p)
 	prim := tsIsPrimitive(p)
 	mapArray := p.ArrayType != "" && !prim
@@ -412,7 +413,7 @@ func tsToEncodingData(p TypeDef) string {
 }
 
 // tsFromEncodingData is the expression that decodes a field from value in fromEncodingData.
-func tsFromEncodingData(value string, p TypeDef) string {
+func tsFromEncodingData(value string, p spec.TypeDef) string {
 	// Addresses are encoded as strings, so they decode as primitives.
 	prim := tsIsPrimitive(p) || p.AlgorandFormat == "Address"
 	if prim {

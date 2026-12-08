@@ -1,0 +1,88 @@
+package spec
+
+// This file holds the spec settings that keep the generated code of every SDK compatible with
+// the SDKs' existing API, which was generated from the legacy OAS 2.0 specs.
+
+// Compat configures the loading of one API (algod or indexer).
+type Compat struct {
+	// Name is the API's name, "algod" or "indexer".
+	Name string
+	// AuthHeader is the header that carries the API token.
+	AuthHeader string
+	// untypedSchemas lists component schemas whose references the SDK models as an untyped
+	// value (*map[string]interface{} for an object) instead of a generated struct.
+	untypedSchemas []string
+	// modelSkip lists component schemas and responses that do not become models, and
+	// operations (by capitalized query name) that do not become queries.
+	modelSkip []string
+	// ignoredEnums lists "Schema.property" names whose enum is ignored. An enum property never
+	// gets a required JSON tag, so adding an enum to a required property would change its tag.
+	ignoredEnums []string
+	// privateModels lists responses used only by private operations that are generated
+	// anyway, because the SDK has always included them.
+	privateModels []string
+	// namedOpaqueSchemas lists component schemas with x-algorand-format that keep their
+	// references and become opaque (type, hint, and description only), instead of being
+	// inlined. A response that references one returns the schema's name.
+	namedOpaqueSchemas []string
+	// dropGoTypedIntegerFormats removes the format of every integer with x-go-type, which the
+	// legacy OAS 2.0 spec left without one. SDKs map format uint64 to a wider type than a plain
+	// integer (BigInteger in Java).
+	dropGoTypedIntegerFormats bool
+	// keptIntegerFormats lists operation parameters, as "method path name", whose integer format
+	// is kept by dropGoTypedIntegerFormats.
+	keptIntegerFormats []string
+	// droppedFormats lists JSON pointers, into the normalized OpenAPI 3 document, of integers
+	// without x-go-type whose format the legacy spec left out.
+	droppedFormats []string
+}
+
+// AlgodCompat configures algod.
+var AlgodCompat = Compat{
+	Name:       "algod",
+	AuthHeader: "X-Algo-API-Token",
+	// CompileResponse.sourcemap was an untyped object before the spec described its structure.
+	untypedSchemas: []string{"SourceMap"},
+	ignoredEnums:   []string{"Account.status"},
+	// The participation key models were excluded by the Java generator's default filter.
+	modelSkip:     []string{"PostParticipationResponse", "ParticipationKey", "ParticipationKeysResponse"},
+	privateModels: []string{"GetPeersResponse"},
+	// The settings below reproduce the types of the legacy algod.oas2.json; they mirror
+	// ALGOD_NAMED_OPAQUE_SCHEMAS and ALGOD_LEGACY_OVERRIDES in go-algorand's oas3to2.py.
+	namedOpaqueSchemas:        []string{"LedgerStateDelta"},
+	dropGoTypedIntegerFormats: true,
+	keptIntegerFormats: []string{
+		"get /v2/applications/{application-id}/boxes round",
+		"post /v2/participation/generate/{address} first",
+		"post /v2/participation/generate/{address} last",
+	},
+	droppedFormats: []string{
+		"#/components/schemas/GenesisAllocation/properties/state/properties/onl",
+		"#/components/schemas/LightBlockHeaderProof/properties/treedepth",
+		"#/components/schemas/PendingTransactionResponse/properties/close-rewards",
+		"#/components/responses/PendingTransactionsResponse/schema/properties/total-transactions",
+	},
+}
+
+// IndexerCompat configures indexer.
+var IndexerCompat = Compat{
+	Name:       "indexer",
+	AuthHeader: "X-Indexer-API-Token",
+	modelSkip:  []string{"PostParticipationResponse", "ParticipationKey", "ParticipationKeysResponse"},
+}
+
+// Contains reports whether list contains s.
+func Contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// ignoredTag reports whether operations, schemas, and responses with this tag are left out of the
+// SDK.
+func ignoredTag(tag string) bool {
+	return tag == "private" || tag == "experimental"
+}

@@ -6,17 +6,19 @@ replaces the Java/Velocity generator in
 [algorand/generator](https://github.com/algorand/generator), and it reads
 OpenAPI 3.0 and 3.1 specs directly.
 
+The first argument selects the SDK (`go`, `java`, `typescript`, or `python`):
+
 ```bash
-go run . -lang go -sdk path/to/go-algorand-sdk \
+go run . go -sdk path/to/go-algorand-sdk \
   -algod path/to/go-algorand/daemon/algod/api/algod.oas3.yml \
   -indexer path/to/indexer/api/indexer.oas2.json
 ```
 
-`-lang` selects the SDK and what is generated:
+What each language generates:
 
-| `-lang` | SDK | Output |
+| Language | SDK | Output |
 | --- | --- | --- |
-| `go` (default) | go-algorand-sdk | `client/v2`: models in `common/models`, clients and queries in `algod` and `indexer` |
+| `go` | go-algorand-sdk | `client/v2`: models in `common/models`, clients and queries in `algod` and `indexer` |
 | `java` | java-algorand-sdk | `src/main/java/com/algorand/algosdk/v2/client`: `model` (including the merged `Enums.java`), `algod`, `indexer`, and `common/AlgodClient.java` and `common/IndexerClient.java` |
 | `typescript` | js-algorand-sdk | `src/client/v2/{algod,indexer}/models/types.ts` (the clients are hand-written) |
 | `python` | py-algorand-sdk | `algosdk/v2client/models`: one module per model and `__init__.py` (the clients and `simulate_request.py` are hand-written) |
@@ -35,7 +37,9 @@ never breaks SDK users: compared with the SDKs as last generated, only
 documentation text and declaration order change. The Java generator's naming
 and typing rules are ported as they were, including their quirks. For example, `txId` becomes
 `Txid`, and enum fields always get `omitempty`. Names and exceptions that keep
-the hand-written parts of the API stable live in `compat.go`.
+the hand-written parts of the API stable live in each language package, such
+as `internal/golang/compat.go`; spec settings shared by all languages live in
+`internal/spec/compat.go`.
 
 Inputs:
 
@@ -48,7 +52,7 @@ Inputs:
   that information.
 
 OpenAPI 3 constructs are normalized before parsing (see `normalize` in
-`spec.go`):
+`internal/spec/spec.go`):
 
 - Nullable references (`anyOf: [{$ref}, {type: null}]`) and type lists
   (`["integer", "null"]`) become the plain reference or type.
@@ -66,7 +70,7 @@ Python has no Java-generator template, so its models follow the
 openapi-generator style of the SDK's existing model files. Algod and indexer
 models with the same name are merged: the class has every property of both,
 and algod's type and description win. Constructor parameters that existed
-before keep their positions (`pySDKCompat` in `gen_py.go` records them); every
+before keep their positions (`pySDKCompat` in `internal/python` records them); every
 other parameter is keyword-only, so later spec additions cannot shift
 positional arguments.
 
@@ -76,34 +80,31 @@ tagged `private` or `experimental`. Schemas used only inside an
 
 ## Layout
 
-| File | Purpose |
+| Package | Purpose |
 | --- | --- |
-| `node.go` | JSON object type that keeps key order (client methods follow spec order) |
-| `spec.go` | Loading, Swagger 2.0 mapping, and OpenAPI 3 normalization |
-| `parse.go` | Spec to models and queries, ported from the Java `OpenApiParser` |
-| `main.go` | Command line and the `-lang` dispatch |
-| `gen_go*.go` | Go emitters, ported from `go_templates` |
-| `gen_java.go` | Java emitter, ported from the Java generator's `JavaGenerator` |
-| `gen_ts.go`, `gen_ts_compat.go` | TypeScript emitter and type overrides, ported from `typescript_templates` |
-| `gen_py.go` | Python emitter in the style of the SDK's openapi-generator models |
-| `compat.go` | Spec normalization settings and Go naming and exception tables |
-| `strings.go` | Case conversion and comment wrapping, matching the Java generator |
+| `.` (`main.go`) | Command line: the language argument and flags |
+| `internal/spec` | Loading, Swagger 2.0 mapping, OpenAPI 3 normalization and its compat settings (`spec.go`, `compat.go`); JSON objects that keep key order (`node.go`); spec to models and queries, ported from the Java `OpenApiParser` (`parse.go`); case conversion and comment wrapping matching the Java generator (`strings.go`) |
+| `internal/golang` | Go emitter, ported from `go_templates`, and its naming and exception tables |
+| `internal/java` | Java emitter, ported from the Java generator's `JavaGenerator` |
+| `internal/typescript` | TypeScript emitter and type overrides, ported from `typescript_templates` |
+| `internal/python` | Python emitter in the style of the SDK's openapi-generator models |
+| `internal/snapshot` | Helpers for the snapshot tests |
+
+Each language package exports one function, `Generate(sdkDir string, apis []*spec.API) error`.
 
 ## Tests
 
-`TestSnapshot` generates Go code from `testdata/api.oas3.json`, a small spec
-written for the test, and compares it with `testdata/snapshot`.
-`TestSnapshotJava`, `TestSnapshotTypeScript`, and `TestSnapshotPython` do the
-same for the other languages (`testdata/snapshot-java`, `snapshot-ts`, and
-`snapshot-python`; the TypeScript snapshot is not run through prettier). The snapshot
-is this generator's own reviewed output, not code from the SDK, so the test
-catches unintended output changes rather than proving SDK compatibility. Each
-test also checks that the Swagger 2.0 form of the same spec
-(`testdata/api.oas2.json`, converted with go-algorand's `oas3to2.py`)
-generates identical code. After an intended output change, run:
+Each language package's `TestSnapshot` generates code from
+`internal/spec/testdata/api.oas3.json`, a small spec written for the tests, and
+compares it with the package's `testdata/snapshot` (the TypeScript snapshot is
+not run through prettier). The snapshots are this generator's own reviewed
+output, not code from the SDKs, so the tests catch unintended output changes
+rather than proving SDK compatibility. Each test also checks that the Swagger
+2.0 form of the same spec (`api.oas2.json`, converted with go-algorand's
+`oas3to2.py`) generates identical code. After an intended output change, run:
 
 ```bash
-go test -run TestSnapshot -update
+go test ./internal/... -run TestSnapshot -update
 ```
 
 To check SDK compatibility, generate into a clean checkout of each SDK and

@@ -1,4 +1,6 @@
-package main
+// Package golang generates go-algorand-sdk's client/v2. It is a port of the go_templates of the
+// Java generator (github.com/algorand/generator).
+package golang
 
 import (
 	"fmt"
@@ -6,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/joe-p/algorand-oas3-generator/internal/spec"
 )
 
 // goHandWritten lists files in go-algorand-sdk's generated directories that are maintained by
@@ -17,25 +21,39 @@ var goHandWritten = map[string]bool{
 	"shim.go":                   true,
 }
 
-// runGo generates go-algorand-sdk's client/v2: models in common/models, and the client and
-// query files in algod and indexer.
-func runGo(sdkDir string, targets []*target) error {
+// apiCompat holds the Go-specific settings of one API.
+type apiCompat struct {
+	// pkg is the Go package of the client and query files.
+	pkg string
+	// authHeader is the header that carries the API token.
+	authHeader string
+	// querySkip lists query types that get neither a file nor a client method.
+	querySkip []string
+}
+
+func compatFor(api *spec.API) apiCompat {
+	return apiCompat{pkg: api.Name, authHeader: api.AuthHeader, querySkip: querySkip[api.Name]}
+}
+
+// Generate generates go-algorand-sdk's client/v2 in sdkDir from apis, algod before indexer:
+// models in common/models, and the client and query files in algod and indexer.
+func Generate(sdkDir string, apis []*spec.API) error {
 	modelsDir := filepath.Join(sdkDir, "client", "v2", "common", "models")
 
 	// Remove previously generated files, so files for removed models and queries go away.
-	if len(targets) == 2 {
+	if len(apis) == 2 {
 		if err := goClean(modelsDir); err != nil {
 			return err
 		}
 	}
-	for _, t := range targets {
-		if err := goClean(goQueryDir(sdkDir, t.compat)); err != nil {
+	for _, api := range apis {
+		if err := goClean(goQueryDir(sdkDir, compatFor(api))); err != nil {
 			return err
 		}
 	}
-	for _, t := range targets {
-		if err := generateGo(t.api, t.compat, modelsDir, goQueryDir(sdkDir, t.compat)); err != nil {
-			return fmt.Errorf("%s: %w", t.compat.pkg, err)
+	for _, api := range apis {
+		if err := generateGo(api, compatFor(api), modelsDir, goQueryDir(sdkDir, compatFor(api))); err != nil {
+			return fmt.Errorf("%s: %w", api.Name, err)
 		}
 	}
 	return nil
@@ -62,7 +80,7 @@ func goClean(dir string) error {
 	return nil
 }
 
-func generateGo(api *API, compat apiCompat, modelsDir, queryDir string) error {
+func generateGo(api *spec.API, compat apiCompat, modelsDir, queryDir string) error {
 	for _, def := range api.Models {
 		src, err := genModel(def)
 		if err != nil {

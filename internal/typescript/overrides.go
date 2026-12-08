@@ -1,4 +1,4 @@
-package main
+package typescript
 
 // TypeScript type overrides, from typescript_templates/{algod,indexer}_config.properties of the
 // Java generator. Keys are "Model_fieldName"; values are "bigint", "number", or "binary".

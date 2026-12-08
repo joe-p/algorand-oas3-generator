@@ -1,4 +1,4 @@
-package main
+package spec
 
 import (
 	"fmt"
@@ -61,6 +61,11 @@ type QueryDef struct {
 
 // API is the parsed form of one spec.
 type API struct {
+	// Name is the API's name, "algod" or "indexer".
+	Name string
+	// AuthHeader is the header that carries the API token.
+	AuthHeader string
+
 	Models  []StructDef
 	Queries []QueryDef
 	// EnumSchemas describes the component schemas, in name order, that are enums or arrays of
@@ -71,12 +76,12 @@ type API struct {
 
 type parser struct {
 	root   *Obj
-	compat apiCompat
+	compat Compat
 }
 
-func parse(root *Obj, compat apiCompat) (*API, error) {
+func parse(root *Obj, compat Compat) (*API, error) {
 	p := &parser{root: root, compat: compat}
-	api := &API{}
+	api := &API{Name: compat.Name, AuthHeader: compat.AuthHeader}
 
 	for _, name := range compat.privateModels {
 		if !root.Obj("components").Obj("responses").Has(name) {
@@ -94,7 +99,7 @@ func parse(root *Obj, compat apiCompat) (*API, error) {
 			}
 			api.EnumSchemas = append(api.EnumSchemas, td)
 		}
-		if !reachable[schemaRefPrefix+name] || hasIgnoredTag(s) || s.Has("x-algorand-format") || !hasProperties(s) || contains(compat.modelSkip, name) {
+		if !reachable[schemaRefPrefix+name] || hasIgnoredTag(s) || s.Has("x-algorand-format") || !hasProperties(s) || Contains(compat.modelSkip, name) {
 			continue
 		}
 		def, err := p.structDef(name, s, s.Obj("properties"), s.Str("description"), s.Has("description"))
@@ -109,7 +114,7 @@ func parse(root *Obj, compat apiCompat) (*API, error) {
 		r := responses.Obj(name)
 		schema := r.Obj("schema")
 		// A response that only references a schema returns that schema's model.
-		if !reachable[responseRefPrefix+name] || hasIgnoredTag(r) || schema == nil || schema.Has("$ref") || !schema.Has("properties") || contains(compat.modelSkip, name) {
+		if !reachable[responseRefPrefix+name] || hasIgnoredTag(r) || schema == nil || schema.Has("$ref") || !schema.Has("properties") || Contains(compat.modelSkip, name) {
 			continue
 		}
 		desc := r.Str("description")
@@ -139,7 +144,7 @@ func parse(root *Obj, compat apiCompat) (*API, error) {
 			if opID == "" {
 				return nil, fmt.Errorf("%s %s has no operationId", method, path)
 			}
-			if contains(compat.modelSkip, capitalize(operationName(opID))) {
+			if Contains(compat.modelSkip, Capitalize(operationName(opID))) {
 				continue
 			}
 			q, err := p.queryDef(path, method, item.Arr("parameters"), op, opID)
@@ -371,7 +376,7 @@ func (p *parser) queryDef(path, method string, pathParams []any, op *Obj, opID s
 			if sref := resp.Obj("schema").Str("$ref"); sref != "" {
 				q.ReturnType = refName(sref)
 			} else {
-				q.ReturnType = capitalize(operationName(refName(ref)))
+				q.ReturnType = Capitalize(operationName(refName(ref)))
 			}
 		} else if sref := ok.Obj("schema").Str("$ref"); sref != "" {
 			q.ReturnType = refName(sref)
@@ -423,4 +428,17 @@ func enumValues(o *Obj) []string {
 		vals = append(vals, fmt.Sprint(v))
 	}
 	return vals
+}
+
+// Load reads, normalizes, and parses the spec at path.
+func Load(path string, compat Compat) (*API, error) {
+	doc, err := loadSpec(path, compat)
+	if err != nil {
+		return nil, err
+	}
+	api, err := parse(doc, compat)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return api, nil
 }

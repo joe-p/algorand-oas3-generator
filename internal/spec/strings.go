@@ -1,4 +1,4 @@
-package main
+package spec
 
 import (
 	"strings"
@@ -11,7 +11,7 @@ import (
 // exported names depend on this.
 
 // kebabToUpperCamel converts "genesis-hash" to "GenesisHash".
-func kebabToUpperCamel(s string) string {
+func KebabToUpperCamel(s string) string {
 	var b strings.Builder
 	for _, w := range strings.Split(s, "-") {
 		b.WriteString(firstCharOnlyToUpper(w))
@@ -20,7 +20,7 @@ func kebabToUpperCamel(s string) string {
 }
 
 // kebabToCamel converts "application-id" to "applicationId".
-func kebabToCamel(s string) string {
+func KebabToCamel(s string) string {
 	words := strings.Split(s, "-")
 	var b strings.Builder
 	b.WriteString(asciiLower(words[0]))
@@ -31,7 +31,7 @@ func kebabToCamel(s string) string {
 }
 
 // upperCamelToUnderscore converts "ApplicationKVStorage" to "application_k_v_storage".
-func upperCamelToUnderscore(s string) string {
+func UpperCamelToUnderscore(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -71,7 +71,7 @@ func asciiUpper(s string) string {
 	}, s)
 }
 
-func capitalize(s string) string {
+func Capitalize(s string) string {
 	if s == "" {
 		return s
 	}
@@ -79,7 +79,7 @@ func capitalize(s string) string {
 	return string(unicode.ToUpper(r)) + s[n:]
 }
 
-func uncapitalize(s string) string {
+func Uncapitalize(s string) string {
 	if s == "" {
 		return s
 	}
@@ -108,7 +108,7 @@ func operationName(id string) string {
 
 // formatDoc wraps a description at 80 columns and joins the lines with sep, which carries the
 // comment marker for every line after the first. Blank lines in the description are dropped.
-func formatDoc(comment, sep string) string {
+func FormatDoc(comment, sep string) string {
 	comment = strings.ReplaceAll(comment, `\[`, "(")
 	comment = strings.ReplaceAll(comment, `\]`, ")")
 	return strings.Join(lineSplit(comment, 80), "\n"+sep)
@@ -133,7 +133,7 @@ func lineSplit(comment string, limit int) []string {
 			}
 			continue
 		}
-		if line+utf16Len(tok) > limit {
+		if line+UTF16Len(tok) > limit {
 			line = 0
 			result = append(result, sb.String())
 			sb.Reset()
@@ -142,7 +142,7 @@ func lineSplit(comment string, limit int) []string {
 			sb.WriteByte(' ')
 		}
 		sb.WriteString(tok)
-		line += utf16Len(tok) + 1
+		line += UTF16Len(tok) + 1
 	}
 	if line > 0 {
 		result = append(result, sb.String())
@@ -151,7 +151,7 @@ func lineSplit(comment string, limit int) []string {
 }
 
 // utf16Len returns the length of s as Java's String.length counts it.
-func utf16Len(s string) int {
+func UTF16Len(s string) int {
 	n := 0
 	for _, r := range s {
 		if r >= 0x10000 {

@@ -1,4 +1,12 @@
-package main
+// Package python generates py-algorand-sdk's algosdk/v2client/models: one module per model,
+// in the style of the openapi-generator output that the SDK has shipped (openapi_types,
+// attribute_map, properties, dictify), and an __init__.py that exports them all.
+//
+// Both APIs write to the same directory, so a model defined by algod and indexer, such as
+// Account, is the union of both definitions: algod's properties, then the properties only
+// indexer has. A property in both keeps algod's type and description. The SDK's existing
+// models were generated from algod, so this keeps every attribute they have.
+package python
 
 import (
 	"fmt"
@@ -7,16 +15,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-)
 
-// The Python generator writes py-algorand-sdk's algosdk/v2client/models: one module per model,
-// in the style of the openapi-generator output that the SDK has shipped (openapi_types,
-// attribute_map, properties, dictify), and an __init__.py that exports them all.
-//
-// Both APIs write to the same directory, so a model defined by algod and indexer, such as
-// Account, is the union of both definitions: algod's properties, then the properties only
-// indexer has. A property in both keeps algod's type and description. The SDK's existing
-// models were generated from algod, so this keeps every attribute they have.
+	"github.com/joe-p/algorand-oas3-generator/internal/spec"
+)
 
 // pyHandWritten lists modules in the models directory that are maintained by hand, and
 // pySkipModels the models those modules define instead of the generator.
@@ -76,7 +77,7 @@ var pyLegacyParams = map[string][]string{
 // pyRetiredProps lists the SDK's retired properties; see pyCompat.retiredProps.
 var pyRetiredProps = map[string]pyProp{
 	"AssetHolding.creator": {
-		TypeDef: TypeDef{PropertyName: "creator", Doc: "Address that created this asset. This is the address where the parameters for this asset can be found, and also the address where unwanted asset units can be sent in the worst case."},
+		TypeDef: spec.TypeDef{PropertyName: "creator", Doc: "Address that created this asset. This is the address where the parameters for this asset can be found, and also the address where unwanted asset units can be sent in the worst case."},
 		Attr:    "creator",
 		PyType:  "str",
 	},
@@ -105,25 +106,22 @@ type pyModel struct {
 }
 
 type pyProp struct {
-	TypeDef
+	spec.TypeDef
 	Attr   string
 	PyType string
 }
 
-// runPython generates py-algorand-sdk's algosdk/v2client/models.
-func runPython(sdkDir string, targets []*target) error {
+// Generate generates py-algorand-sdk's algosdk/v2client/models in sdkDir from apis, algod
+// before indexer.
+func Generate(sdkDir string, apis []*spec.API) error {
 	dir := filepath.Join(sdkDir, "algosdk", "v2client", "models")
-	var apis []*API
-	for _, t := range targets {
-		apis = append(apis, t.api)
-	}
 	files, err := genPython(apis, pySDKCompat)
 	if err != nil {
 		return err
 	}
 	// With both specs, remove previously generated modules, so modules for removed models go
 	// away. With one, keep them: the other API may still define them.
-	if len(targets) == 2 {
+	if len(apis) == 2 {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
@@ -167,7 +165,7 @@ func runPython(sdkDir string, targets []*target) error {
 }
 
 // genPython returns the generated modules by file name. apis are merged in order.
-func genPython(apis []*API, compat pyCompat) (map[string]string, error) {
+func genPython(apis []*spec.API, compat pyCompat) (map[string]string, error) {
 	models, err := mergePyModels(apis, compat)
 	if err != nil {
 		return nil, err
@@ -180,7 +178,7 @@ func genPython(apis []*API, compat pyCompat) (map[string]string, error) {
 	return files, nil
 }
 
-func mergePyModels(apis []*API, compat pyCompat) ([]*pyModel, error) {
+func mergePyModels(apis []*spec.API, compat pyCompat) ([]*pyModel, error) {
 	byName := map[string]*pyModel{}
 	var names []string
 	for _, api := range apis {
@@ -225,7 +223,7 @@ func mergePyModels(apis []*API, compat pyCompat) ([]*pyModel, error) {
 			}
 		}
 		for _, p := range m.Props {
-			if !contains(legacy, p.Attr) {
+			if !spec.Contains(legacy, p.Attr) {
 				ordered = append(ordered, p)
 			}
 		}
@@ -284,7 +282,7 @@ func pySnake(s string) string {
 }
 
 // pyType returns the openapi_types entry of a property.
-func pyType(p TypeDef) (string, error) {
+func pyType(p spec.TypeDef) (string, error) {
 	if p.Type == "array" {
 		elem := p.ArrayType
 		if elem == "" {
