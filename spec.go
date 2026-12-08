@@ -75,6 +75,14 @@ func normalize(doc *Obj, compat apiCompat) error {
 			inline[name] = o
 		}
 	}
+	for _, name := range compat.namedOpaqueSchemas {
+		o, ok := inline[name]
+		if !ok {
+			return fmt.Errorf("named opaque schema %q is not a component schema with x-algorand-format", name)
+		}
+		schemas.Set(name, o)
+		delete(inline, name)
+	}
 	for _, name := range compat.untypedSchemas {
 		s := schemas.Obj(name)
 		if s == nil || s.Has("x-algorand-format") || !s.Has("type") {
@@ -165,6 +173,54 @@ func normalize(doc *Obj, compat apiCompat) error {
 				}
 			}
 		}
+	}
+	return dropIntegerFormats(doc, compat)
+}
+
+// dropIntegerFormats applies apiCompat.dropGoTypedIntegerFormats, keptIntegerFormats, and
+// droppedFormats to a normalized document.
+func dropIntegerFormats(doc *Obj, compat apiCompat) error {
+	if compat.dropGoTypedIntegerFormats {
+		kept := map[*Obj]bool{}
+		for _, k := range compat.keptIntegerFormats {
+			parts := strings.Fields(k)
+			var param *Obj
+			if len(parts) == 3 {
+				for _, v := range doc.Obj("paths").Obj(parts[1]).Obj(parts[0]).Arr("parameters") {
+					if p, ok := v.(*Obj); ok && p.Str("name") == parts[2] {
+						param = p
+					}
+				}
+			}
+			if !param.Has("format") {
+				return fmt.Errorf("kept integer format %q is not a parameter with a format", k)
+			}
+			kept[param] = true
+		}
+		var walk func(node any)
+		walk = func(node any) {
+			switch n := node.(type) {
+			case []any:
+				for _, v := range n {
+					walk(v)
+				}
+			case *Obj:
+				if n.Get("type") == "integer" && n.Has("x-go-type") && !kept[n] {
+					n.Del("format")
+				}
+				for _, k := range n.Keys {
+					walk(n.M[k])
+				}
+			}
+		}
+		walk(doc)
+	}
+	for _, ptr := range compat.droppedFormats {
+		o, ok := resolvePointer(doc, ptr).(*Obj)
+		if !ok || !o.Has("format") {
+			return fmt.Errorf("dropped format %q is not a schema with a format", ptr)
+		}
+		o.Del("format")
 	}
 	return nil
 }

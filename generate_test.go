@@ -31,7 +31,7 @@ func generateTo(t *testing.T, spec string) map[string]string {
 			t.Fatal(err)
 		}
 	}
-	if err := generate(api, testCompat, modelsDir, queryDir); err != nil {
+	if err := generateGo(api, testCompat, modelsDir, queryDir); err != nil {
 		t.Fatal(err)
 	}
 	return readTree(t, out)

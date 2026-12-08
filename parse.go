@@ -22,6 +22,14 @@ type TypeDef struct {
 	Format string
 	// AlgorandFormat is the x-algorand-format hint.
 	AlgorandFormat string
+	// Enum lists the allowed values of an enum, or of an array's enum items.
+	Enum []string
+	// EffectiveFormat is the format that selects the type: x-algorand-format if present,
+	// otherwise the OpenAPI format, with address-named strings treated as "Address" and "base64"
+	// as "byte". It is empty for a reference to a schema with properties.
+	EffectiveFormat string
+	// Items describes the elements of an array whose type is not selected by its format.
+	Items *TypeDef
 }
 
 // StructDef describes a model.
@@ -32,6 +40,8 @@ type StructDef struct {
 	// still has one.
 	HasDoc bool
 	Props  []TypeDef
+	// FromResponse is true for a model generated from a component response rather than a schema.
+	FromResponse bool
 }
 
 // QueryDef describes an operation.
@@ -53,6 +63,10 @@ type QueryDef struct {
 type API struct {
 	Models  []StructDef
 	Queries []QueryDef
+	// EnumSchemas describes the component schemas, in name order, that are enums or arrays of
+	// enums, named by their schema names. Tagged schemas are left out; reachability is not
+	// considered.
+	EnumSchemas []TypeDef
 }
 
 type parser struct {
@@ -73,6 +87,13 @@ func parse(root *Obj, compat apiCompat) (*API, error) {
 	schemas := root.Obj("components").Obj("schemas")
 	for _, name := range sortedKeys(schemas) {
 		s := schemas.Obj(name)
+		if !hasIgnoredTag(s) && (s.Has("enum") || s.Obj("items").Has("enum")) {
+			td, err := p.getType(s, name, false, false)
+			if err != nil {
+				return nil, fmt.Errorf("schema %s: %w", name, err)
+			}
+			api.EnumSchemas = append(api.EnumSchemas, td)
+		}
 		if !reachable[schemaRefPrefix+name] || hasIgnoredTag(s) || s.Has("x-algorand-format") || !hasProperties(s) || contains(compat.modelSkip, name) {
 			continue
 		}
@@ -99,6 +120,7 @@ func parse(root *Obj, compat apiCompat) (*API, error) {
 		if err != nil {
 			return nil, fmt.Errorf("response %s: %w", name, err)
 		}
+		def.FromResponse = true
 		api.Models = append(api.Models, def)
 	}
 
@@ -278,6 +300,7 @@ func (p *parser) getType(prop *Obj, propName string, forModel, requiredInStruct 
 		typeNode = prop.Obj("schema")
 	}
 	format := typeFormat(typeNode, propName)
+	td.EffectiveFormat = format
 	var items *Obj
 	if typeNode != nil {
 		td.Type = typeNode.Str("type")
@@ -291,6 +314,7 @@ func (p *parser) getType(prop *Obj, propName string, forModel, requiredInStruct 
 	}
 
 	if prop.Has("enum") {
+		td.Enum = enumValues(prop)
 		// Enums ignore the parent's required list, so the SDK gives them omitempty.
 		td.RefType = ""
 		td.Type = prop.Str("type")
@@ -319,6 +343,7 @@ func (p *parser) getType(prop *Obj, propName string, forModel, requiredInStruct 
 		if err != nil {
 			return td, err
 		}
+		td.Items = &inner
 		td.ArrayType = inner.Type
 		if inner.RefType != "" {
 			td.ArrayType = inner.RefType
@@ -390,4 +415,12 @@ func (p *parser) queryDef(path, method string, pathParams []any, op *Obj, opID s
 		}
 	}
 	return q, nil
+}
+
+func enumValues(o *Obj) []string {
+	var vals []string
+	for _, v := range o.Arr("enum") {
+		vals = append(vals, fmt.Sprint(v))
+	}
+	return vals
 }
