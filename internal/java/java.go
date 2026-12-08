@@ -50,6 +50,8 @@ func javaDir(sdkDir string, parts ...string) string {
 
 // Generate generates java-algorand-sdk's v2 client in sdkDir from apis, algod before indexer.
 func Generate(sdkDir string, apis []*spec.API) error {
+	// Both APIs write to model, so a model in both gets one definition, from algod first.
+	apis = spec.ShareModels(apis)
 	modelDir := javaDir(sdkDir, "model")
 	enumsPath := filepath.Join(modelDir, "Enums.java")
 	enums, err := loadJavaEnums(enumsPath)
@@ -70,10 +72,9 @@ func Generate(sdkDir string, apis []*spec.API) error {
 
 	files := map[string]string{}
 	for i, api := range apis {
-		// The Java generator ran once per API and read the previous run's Enums.java back,
-		// which kept each enum's values but not its documentation.
+		// An enum documented by algod keeps algod's documentation.
 		if i > 0 {
-			enums.dropDocs()
+			enums.lockDocs()
 		}
 		g := &javaGen{
 			api:      javaAPIFor(api),
@@ -795,6 +796,8 @@ type javaEnums struct {
 type javaEnum struct {
 	doc    string
 	values []string
+	// locked keeps doc when the enum is stored again.
+	locked bool
 }
 
 var (
@@ -829,7 +832,7 @@ func loadJavaEnums(path string) (*javaEnums, error) {
 }
 
 // store records an enum named after propName, adding values that it does not have yet. The
-// documentation replaces any earlier one.
+// documentation replaces any earlier one unless it is locked.
 func (e *javaEnums) store(propName, doc string, values []string) {
 	name := javaCamel(propName, true)
 	en := e.m[name]
@@ -837,7 +840,9 @@ func (e *javaEnums) store(propName, doc string, values []string) {
 		en = &javaEnum{}
 		e.m[name] = en
 	}
-	en.doc = doc
+	if !en.locked {
+		en.doc = doc
+	}
 	for _, v := range values {
 		if !spec.Contains(en.values, v) {
 			en.values = append(en.values, v)
@@ -845,9 +850,10 @@ func (e *javaEnums) store(propName, doc string, values []string) {
 	}
 }
 
-func (e *javaEnums) dropDocs() {
+// lockDocs keeps the documentation of every documented enum.
+func (e *javaEnums) lockDocs() {
 	for _, en := range e.m {
-		en.doc = ""
+		en.locked = en.doc != ""
 	}
 }
 

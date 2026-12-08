@@ -34,7 +34,8 @@ The TypeScript output is formatted with the SDK's own prettier
 
 The output is meant to match the Java generator's output, so regenerating
 never breaks SDK users: compared with the SDKs as last generated, only
-documentation text and declaration order change. The Java generator's naming
+documentation text and declaration order change, and fields are added (see
+"Algod and indexer models" below). The Java generator's naming
 and typing rules are ported as they were, including their quirks. For example, `txId` becomes
 `Txid`, and enum fields always get `omitempty`. Names and exceptions that keep
 the hand-written parts of the API stable live in each language package, such
@@ -60,19 +61,41 @@ OpenAPI 3 constructs are normalized before parsing (see `normalize` in
   `SignedTransaction` or `BlockHeader`) is treated as that hint, which maps to
   an SDK `types` package type.
 - A `requestBody` becomes a body parameter named by `x-body-name`.
-- For algod, a few settings in `algodCompat` reproduce the types of the legacy
+- For algod, a few settings in `AlgodCompat` reproduce the types of the legacy
   `algod.oas2.json` (they mirror `ALGOD_NAMED_OPAQUE_SCHEMAS` and
   `ALGOD_LEGACY_OVERRIDES` in go-algorand's `oas3to2.py`): `LedgerStateDelta`
   stays a named opaque schema, and integer formats that the legacy spec left
   out are dropped, so Java keeps `Long` rather than `BigInteger`.
 
 Python has no Java-generator template, so its models follow the
-openapi-generator style of the SDK's existing model files. Algod and indexer
-models with the same name are merged: the class has every property of both,
-and algod's type and description win. Constructor parameters that existed
-before keep their positions (`pySDKCompat` in `internal/python` records them); every
-other parameter is keyword-only, so later spec additions cannot shift
-positional arguments.
+openapi-generator style of the SDK's existing model files. Constructor
+parameters that existed before keep their positions (`pySDKCompat` in
+`internal/python` records them); every other parameter is keyword-only, so
+later spec additions cannot shift positional arguments.
+
+### Algod and indexer models
+
+Go, Java, and Python keep both APIs' models in one directory, so a model that
+both specs define (19 of them, such as `Account`, `ApplicationParams`, and
+`AssetHolding`) gets one merged definition, with algod as the source of truth
+(`spec.ShareModels`):
+
+- The model's description is algod's.
+- The model has every property of both specs, so algod-only fields such as
+  `ApplicationParams.family-box-access` and indexer-only fields such as
+  `Account.deleted` are both present.
+- A property in both specs takes algod's description and requiredness. In Go,
+  requiredness decides `omitempty`.
+- Where the specs disagree on a property's type, indexer's is kept, because
+  the SDKs have always generated shared models from indexer. Algod gives
+  integers such as `Account.amount` `format: uint64`, which Java would turn
+  from `Long` into `BigInteger`.
+
+In Java's `Enums.java`, enum values from both specs are merged, and an enum
+that algod documents keeps algod's description.
+
+TypeScript keeps a separate `types.ts` per API, so its models are not merged:
+each file follows its own spec.
 
 Models are generated only for schemas reachable from operations that are not
 tagged `private` or `experimental`. Schemas used only inside an
