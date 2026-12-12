@@ -6,8 +6,8 @@
 //	algorand-oas3-generator <go|java|typescript|python> -sdk path/to/sdk \
 //		-algod path/to/algod.oas3.yml -indexer path/to/indexer.oas2.json
 //
-// The first argument selects the SDK. The algod spec is processed before the indexer spec; with
-// only one of them, only that API's files are regenerated.
+// The first argument selects the SDK. Both specs are required: algod and indexer share model
+// files, which are generated from both.
 package main
 
 import (
@@ -24,9 +24,8 @@ import (
 	"github.com/joe-p/algorand-oas3-generator/internal/typescript"
 )
 
-// generator generates an SDK's code in sdkDir from the parsed APIs, in order (algod before
-// indexer); either may be absent.
-type generator func(sdkDir string, apis []*spec.API) error
+// generator generates an SDK's code in sdkDir from the parsed algod and indexer APIs.
+type generator func(sdkDir string, algod, indexer *spec.API) error
 
 // languages maps each language argument to its generator.
 var languages = map[string]generator{
@@ -45,7 +44,7 @@ func main() {
 	}
 	sort.Strings(names)
 	usage := func() {
-		fmt.Fprintf(os.Stderr, "usage: %s <%s> -sdk dir [-algod spec] [-indexer spec]\n", name, strings.Join(names, "|"))
+		fmt.Fprintf(os.Stderr, "usage: %s <%s> -sdk dir -algod spec -indexer spec\n", name, strings.Join(names, "|"))
 	}
 	if len(os.Args) < 2 || languages[os.Args[1]] == nil {
 		usage()
@@ -60,11 +59,16 @@ func main() {
 	}
 	algodSpec := fs.String("algod", "", "path to algod.oas3.yml")
 	indexerSpec := fs.String("indexer", "", "path to indexer.oas2.json or indexer.oas3.yml")
-	// With only one spec, stale shared model files are kept because the other API may still use
-	// them.
 	sdkDir := fs.String("sdk", "", "root of the SDK repository")
 	fs.Parse(os.Args[2:])
-	if *sdkDir == "" || (*algodSpec == "" && *indexerSpec == "") || fs.NArg() > 0 {
+	if *sdkDir == "" || fs.NArg() > 0 {
+		fs.Usage()
+		os.Exit(2)
+	}
+	// Generating from one spec would regenerate the shared models without the other API's
+	// properties, silently dropping fields from the SDK.
+	if *algodSpec == "" || *indexerSpec == "" {
+		fmt.Fprintf(os.Stderr, "%s: both -algod and -indexer are required\n", name)
 		fs.Usage()
 		os.Exit(2)
 	}
@@ -74,22 +78,16 @@ func main() {
 	}
 }
 
-// run loads the given specs (an empty path skips that API) and runs gen on them.
+// run loads both specs and runs gen on them.
 func run(gen generator, algodSpec, indexerSpec, sdkDir string) error {
 	// Parse every spec before touching the output directories.
-	var apis []*spec.API
-	for _, t := range []struct {
-		path   string
-		compat spec.Compat
-	}{{algodSpec, spec.AlgodCompat}, {indexerSpec, spec.IndexerCompat}} {
-		if t.path == "" {
-			continue
-		}
-		api, err := spec.Load(t.path, t.compat)
-		if err != nil {
-			return err
-		}
-		apis = append(apis, api)
+	algod, err := spec.Load(algodSpec, spec.AlgodCompat)
+	if err != nil {
+		return err
 	}
-	return gen(sdkDir, apis)
+	indexer, err := spec.Load(indexerSpec, spec.IndexerCompat)
+	if err != nil {
+		return err
+	}
+	return gen(sdkDir, algod, indexer)
 }

@@ -111,50 +111,25 @@ type pyProp struct {
 	PyType string
 }
 
-// Generate generates py-algorand-sdk's algosdk/v2client/models in sdkDir from apis, algod
-// before indexer.
-func Generate(sdkDir string, apis []*spec.API) error {
+// Generate generates py-algorand-sdk's algosdk/v2client/models in sdkDir from the algod and
+// indexer APIs.
+func Generate(sdkDir string, algod, indexer *spec.API) error {
 	dir := filepath.Join(sdkDir, "algosdk", "v2client", "models")
-	files, err := genPython(spec.ShareModels(apis, spec.FirstType), pySDKCompat)
+	files, err := genPython(spec.ShareModels([]*spec.API{algod, indexer}, spec.FirstType), pySDKCompat)
 	if err != nil {
 		return err
 	}
-	// With both specs, remove previously generated modules, so modules for removed models go
-	// away. With one, keep them: the other API may still define them.
-	if len(apis) == 2 {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return err
-		}
-		for _, e := range entries {
-			if name := e.Name(); !e.IsDir() && strings.HasSuffix(name, ".py") && !pyHandWritten[name] {
-				if err := os.Remove(filepath.Join(dir, name)); err != nil {
-					return err
-				}
-			}
-		}
-	} else {
-		// Export the models of the modules kept from an earlier run too.
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return err
-		}
-		all := map[string]string{}
-		for _, e := range entries {
-			name := e.Name()
-			if e.IsDir() || !strings.HasSuffix(name, ".py") || pyHandWritten[name] || name == "__init__.py" {
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(dir, name))
-			if err != nil {
+	// Remove previously generated modules, so modules for removed models go away.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if name := e.Name(); !e.IsDir() && strings.HasSuffix(name, ".py") && !pyHandWritten[name] {
+			if err := os.Remove(filepath.Join(dir, name)); err != nil {
 				return err
 			}
-			all[name] = string(data)
 		}
-		for name, src := range files {
-			all[name] = src
-		}
-		files["__init__.py"] = pyInit(all)
 	}
 	for name, src := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {

@@ -16,9 +16,9 @@ import (
 
 // Generate writes each API's types.ts in sdkDir and then formats them with the SDK's prettier,
 // as the SDK's own formatting step would.
-func Generate(sdkDir string, apis []*spec.API) error {
+func Generate(sdkDir string, algod, indexer *spec.API) error {
 	var written []string
-	for _, api := range apis {
+	for _, api := range []*spec.API{algod, indexer} {
 		src, err := genTSModels(api.Models, api.Name == "indexer")
 		if err != nil {
 			return fmt.Errorf("%s: %w", api.Name, err)

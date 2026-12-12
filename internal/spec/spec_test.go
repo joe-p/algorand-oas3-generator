@@ -147,3 +147,63 @@ func TestNormalizeErrors(t *testing.T) {
 		})
 	}
 }
+
+// loadWithProperty parses a spec whose only model, X, has the property prop (a JSON schema).
+func loadWithProperty(t *testing.T, prop string) error {
+	t.Helper()
+	src := `{
+  "openapi": "3.1.0",
+  "paths": {"/x": {"get": {"operationId": "GetX", "responses": {"200": {"description": "",
+    "content": {"application/json": {"schema": {"$ref": "#/components/schemas/X"}}}}}}}},
+  "components": {"schemas": {
+    "A": {"type": "object", "properties": {"a": {"type": "integer"}}},
+    "B": {"type": "object", "properties": {"b": {"type": "string"}}},
+    "Arr": {"type": "array", "items": {"oneOf": [{"type": "string"}, {"type": "integer"}]}},
+    "X": {"type": "object", "properties": {"p": ` + prop + `}}
+  }}
+}`
+	path := filepath.Join(t.TempDir(), "spec.json")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(path, Compat{Name: "algod"})
+	return err
+}
+
+func TestUnsupportedSchemas(t *testing.T) {
+	unsupported := map[string]string{
+		"oneOf":                      `{"oneOf": [{"$ref": "#/components/schemas/A"}, {"$ref": "#/components/schemas/B"}]}`,
+		"anyOf":                      `{"anyOf": [{"$ref": "#/components/schemas/A"}, {"$ref": "#/components/schemas/B"}]}`,
+		"not":                        `{"type": "string", "not": {"enum": ["x"]}}`,
+		"allOf of two refs":          `{"allOf": [{"$ref": "#/components/schemas/A"}, {"$ref": "#/components/schemas/B"}]}`,
+		"allOf without a ref":        `{"allOf": [{"type": "object", "properties": {"a": {"type": "string"}}}]}`,
+		"typed additionalProperties": `{"type": "object", "additionalProperties": {"type": "integer"}}`,
+		"const":                      `{"const": "fixed"}`,
+		"oneOf in array items":       `{"type": "array", "items": {"oneOf": [{"type": "string"}, {"type": "integer"}]}}`,
+		"oneOf behind a ref":         `{"$ref": "#/components/schemas/Arr"}`,
+	}
+	for name, prop := range unsupported {
+		t.Run(name, func(t *testing.T) {
+			err := loadWithProperty(t, prop)
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			t.Log(err)
+		})
+	}
+
+	supported := map[string]string{
+		"nullable ref":                 `{"anyOf": [{"$ref": "#/components/schemas/A"}, {"type": "null"}]}`,
+		"allOf of one ref":             `{"allOf": [{"$ref": "#/components/schemas/A"}]}`,
+		"untyped additionalProperties": `{"type": "object", "additionalProperties": true}`,
+		"empty additionalProperties":   `{"type": "object", "additionalProperties": {}}`,
+		"enum":                         `{"type": "string", "enum": ["a", "b"]}`,
+	}
+	for name, prop := range supported {
+		t.Run(name, func(t *testing.T) {
+			if err := loadWithProperty(t, prop); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}

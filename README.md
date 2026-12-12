@@ -23,8 +23,9 @@ What each language generates:
 | `typescript` | js-algorand-sdk | `src/client/v2/{algod,indexer}/models/types.ts` (the clients are hand-written) |
 | `python` | py-algorand-sdk | `algosdk/v2client/models`: one module per model and `__init__.py` (the clients and `simulate_request.py` are hand-written) |
 
-With a single spec (`-algod` or `-indexer` alone), only that API's files are
-regenerated, and stale shared model files are kept.
+Both `-algod` and `-indexer` are required. The two APIs share model files (see
+"Algod and indexer models" below), so generating from one spec alone would
+silently drop the other API's fields from the shared models.
 
 The TypeScript output is formatted with the SDK's own prettier
 (`node_modules/.bin/prettier`) when it is installed; otherwise run
@@ -66,6 +67,14 @@ OpenAPI 3 constructs are normalized before parsing (see `normalize` in
   `ALGOD_LEGACY_OVERRIDES` in go-algorand's `oas3to2.py`): `LedgerStateDelta`
   stays a named opaque schema, and integer formats that the legacy spec left
   out are dropped, so Java keeps `Long` rather than `BigInteger`.
+
+Schema constructs that the generated types cannot represent are errors rather
+than being dropped (see `checkSupported` in `internal/spec/parse.go`): `oneOf`,
+`anyOf` other than a nullable reference, `not`, `allOf` with anything other
+than a single `$ref`, `additionalProperties` with a schema (a map's value type
+would be lost), and a property with neither a type nor a `$ref` (such as one
+with only `const`). Only schemas the SDK models actually use are checked, so
+these constructs may still appear inside `x-algorand-format` or opaque schemas.
 
 Python has no Java-generator template, so its models follow the
 openapi-generator style of the SDK's existing model files. Constructor

@@ -48,8 +48,14 @@ func javaDir(sdkDir string, parts ...string) string {
 	return filepath.Join(append([]string{sdkDir, "src", "main", "java", "com", "algorand", "algosdk", "v2", "client"}, parts...)...)
 }
 
-// Generate generates java-algorand-sdk's v2 client in sdkDir from apis, algod before indexer.
-func Generate(sdkDir string, apis []*spec.API) error {
+// Generate generates java-algorand-sdk's v2 client in sdkDir from the algod and indexer APIs.
+func Generate(sdkDir string, algod, indexer *spec.API) error {
+	return generate(sdkDir, []*spec.API{algod, indexer})
+}
+
+// generate generates the v2 client from apis, algod before indexer. Only the snapshot test passes
+// a single API.
+func generate(sdkDir string, apis []*spec.API) error {
 	// Both APIs write to model, so a model in both gets one definition, from algod first. Where
 	// the specs disagree on a field's type, indexer's is kept: the SDK's shared models were
 	// generated from indexer, and algod's format uint64 would turn their Long fields into
@@ -62,10 +68,8 @@ func Generate(sdkDir string, apis []*spec.API) error {
 		return err
 	}
 
-	if len(apis) == 2 {
-		if err := javaClean(modelDir); err != nil {
-			return err
-		}
+	if err := javaClean(modelDir); err != nil {
+		return err
 	}
 	for _, api := range apis {
 		if err := javaClean(javaDir(sdkDir, api.Name)); err != nil {
@@ -158,7 +162,10 @@ func (g *javaGen) generate(api *spec.API) error {
 	enums := api.EnumSchemas
 	for len(enums) > 0 || len(schemaModels) > 0 {
 		if len(enums) > 0 && (len(schemaModels) == 0 || enums[0].PropertyName < schemaModels[0].Name) {
-			jt := javaTypeOf(&enums[0])
+			jt, err := javaTypeOf(&enums[0])
+			if err != nil {
+				return fmt.Errorf("enum %s: %w", enums[0].PropertyName, err)
+			}
 			if jt.is("enum") {
 				g.enums.store(enums[0].PropertyName, enums[0].Doc, jt.enumValues)
 			}
@@ -212,49 +219,53 @@ type jtype struct {
 
 func (t jtype) is(kind string) bool { return spec.Contains(t.kinds, kind) }
 
-// javaTypeOf follows OpenApiParser.getType of the Java generator, with asObject set.
-func javaTypeOf(td *spec.TypeDef) jtype {
+// javaTypeOf follows OpenApiParser.getType of the Java generator, with asObject set. It fails on
+// a definition without a type, which would otherwise produce a declaration without one.
+func javaTypeOf(td *spec.TypeDef) (jtype, error) {
 	if td.Enum != nil {
-		return jtype{name: "Enums." + javaCamel(td.PropertyName, true), raw: td.Type, kinds: []string{"enum"}, enumValues: td.Enum}
+		return jtype{name: "Enums." + javaCamel(td.PropertyName, true), raw: td.Type, kinds: []string{"enum"}, enumValues: td.Enum}, nil
 	}
 	if td.Type == "" && td.RefType != "" {
-		return jtype{name: td.RefType, raw: td.RefType}
+		return jtype{name: td.RefType, raw: td.RefType}, nil
 	}
 	switch td.EffectiveFormat {
 	case "uint64":
-		return jtype{name: "java.math.BigInteger", raw: td.Type}
+		return jtype{name: "java.math.BigInteger", raw: td.Type}, nil
 	case "RFC3339 String":
-		return jtype{name: "Date", raw: "time"}
+		return jtype{name: "Date", raw: "time"}, nil
 	case "Address":
-		return jtype{name: "Address", raw: "address", kinds: []string{"getterSetter"}}
+		return jtype{name: "Address", raw: "address", kinds: []string{"getterSetter"}}, nil
 	case "SignedTransaction":
-		return jtype{name: "SignedTransaction", raw: "SignedTransaction"}
+		return jtype{name: "SignedTransaction", raw: "SignedTransaction"}, nil
 	case "binary", "byte", "base64", "digest", "TEALProgram":
 		if td.Type == "array" {
 			raw := td.ArrayType
 			if td.EffectiveFormat == "byte" {
 				raw = "byte"
 			}
-			return jtype{name: "", raw: raw, kinds: []string{"getterSetter", "array"}}
+			return jtype{name: "", raw: raw, kinds: []string{"getterSetter", "array"}}, nil
 		}
-		return jtype{name: "byte[]", raw: "binary", kinds: []string{"getterSetter"}}
+		return jtype{name: "byte[]", raw: "binary", kinds: []string{"getterSetter"}}, nil
 	case "BlockCertificate", "BlockHeader":
-		return jtype{name: "HashMap<String,Object>", raw: td.Type}
+		return jtype{name: "HashMap<String,Object>", raw: td.Type}, nil
 	}
 	switch td.Type {
 	case "integer":
-		return jtype{name: "Long", raw: td.Type}
+		return jtype{name: "Long", raw: td.Type}, nil
 	case "object":
-		return jtype{name: "HashMap<String,Object>", raw: td.Type}
+		return jtype{name: "HashMap<String,Object>", raw: td.Type}, nil
 	case "string":
-		return jtype{name: "String", raw: td.Type}
+		return jtype{name: "String", raw: td.Type}, nil
 	case "boolean":
-		return jtype{name: "Boolean", raw: td.Type}
+		return jtype{name: "Boolean", raw: td.Type}, nil
 	case "array":
 		if td.Items == nil {
-			return jtype{name: "List<>", raw: "", kinds: []string{"array"}}
+			return jtype{name: "List<>", raw: "", kinds: []string{"array"}}, nil
 		}
-		inner := javaTypeOf(td.Items)
+		inner, err := javaTypeOf(td.Items)
+		if err != nil {
+			return jtype{}, err
+		}
 		t := jtype{name: "List<" + inner.name + ">", raw: inner.raw, kinds: []string{"array"}}
 		if inner.is("getterSetter") {
 			t.kinds = append(t.kinds, "getterSetter")
@@ -263,9 +274,13 @@ func javaTypeOf(td *spec.TypeDef) jtype {
 			t.kinds = append(t.kinds, "enum")
 			t.enumValues = td.Items.Enum
 		}
-		return t
+		return t, nil
 	}
-	return jtype{name: td.Type, raw: td.Type}
+	if td.Type == "" {
+		return jtype{}, fmt.Errorf("unhandled type for %q: ref=%q type=%q arrayType=%q format=%q algorandFormat=%q",
+			td.PropertyName, td.RefType, td.Type, td.ArrayType, td.Format, td.AlgorandFormat)
+	}
+	return jtype{name: td.Type, raw: td.Type}, nil
 }
 
 // javaCamel ports Tools.getCamelCase: it removes hyphens and capitalizes the letter after each.
@@ -437,7 +452,10 @@ func (g *javaGen) writeModel(def spec.StructDef) error {
 
 	for _, n := range names {
 		p := byName[n]
-		t := javaTypeOf(&p)
+		t, err := javaTypeOf(&p)
+		if err != nil {
+			return fmt.Errorf("model %s: %w", def.Name, err)
+		}
 		imports.setImportOf(t, true)
 		b.WriteString(javaComment(p.Doc, javaTab, true))
 		if err := g.writeProperty(&b, imports, p, t); err != nil {
@@ -587,7 +605,10 @@ func (g *javaGen) writeQuery(qd spec.QueryDef, clientImports, entries *strings.B
 	var ctorComments []string
 	pAdded, formatMsgpack := false, false
 	for _, p := range params {
-		t := javaTypeOf(&p.TypeDef)
+		t, err := javaTypeOf(&p.TypeDef)
+		if err != nil {
+			return fmt.Errorf("query %s: %w", className, err)
+		}
 		name := javaCamel(p.PropertyName, false)
 		if t.name == "Enums.Format" {
 			// The format parameter is not exposed. Queries other than these request msgpack.

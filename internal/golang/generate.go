@@ -35,18 +35,16 @@ func compatFor(api *spec.API) apiCompat {
 	return apiCompat{pkg: api.Name, authHeader: api.AuthHeader, querySkip: querySkip[api.Name]}
 }
 
-// Generate generates go-algorand-sdk's client/v2 in sdkDir from apis, algod before indexer:
+// Generate generates go-algorand-sdk's client/v2 in sdkDir from the algod and indexer APIs:
 // models in common/models, and the client and query files in algod and indexer.
-func Generate(sdkDir string, apis []*spec.API) error {
+func Generate(sdkDir string, algod, indexer *spec.API) error {
 	// Both APIs write to common/models, so a model in both gets one definition, from algod first.
-	apis = spec.ShareModels(apis, spec.FirstType)
+	apis := spec.ShareModels([]*spec.API{algod, indexer}, spec.FirstType)
 	modelsDir := filepath.Join(sdkDir, "client", "v2", "common", "models")
 
 	// Remove previously generated files, so files for removed models and queries go away.
-	if len(apis) == 2 {
-		if err := goClean(modelsDir); err != nil {
-			return err
-		}
+	if err := goClean(modelsDir); err != nil {
+		return err
 	}
 	for _, api := range apis {
 		if err := goClean(goQueryDir(sdkDir, compatFor(api))); err != nil {

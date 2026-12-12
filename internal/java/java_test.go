@@ -15,7 +15,7 @@ import (
 func generateJavaTo(t *testing.T, name string) map[string]string {
 	t.Helper()
 	sdk := t.TempDir()
-	if err := Generate(sdk, []*spec.API{snapshot.Load(t, name)}); err != nil {
+	if err := generate(sdk, []*spec.API{snapshot.Load(t, name)}); err != nil {
 		t.Fatal(err)
 	}
 	return snapshot.ReadTree(t, javaDir(sdk))

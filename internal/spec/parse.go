@@ -260,6 +260,29 @@ func typeFormat(typeNode *Obj, propName string) string {
 	return format
 }
 
+// checkSupported rejects schema constructs that the generated types cannot represent, so that a
+// spec starting to use one fails to generate instead of producing a wrong or partial type.
+// Nullable references (anyOf of a $ref and {type: null}) were already rewritten by normalize.
+func checkSupported(s *Obj) error {
+	if s == nil {
+		return nil
+	}
+	for _, k := range []string{"oneOf", "anyOf", "not"} {
+		if s.Has(k) {
+			return fmt.Errorf("%s is not supported", k)
+		}
+	}
+	if all := s.Arr("allOf"); len(all) > 0 {
+		if first, ok := all[0].(*Obj); len(all) > 1 || !ok || first.Str("$ref") == "" {
+			return fmt.Errorf("allOf is only supported with a single $ref")
+		}
+	}
+	if ap, ok := s.Get("additionalProperties").(*Obj); ok && len(ap.Keys) > 0 {
+		return fmt.Errorf("additionalProperties with a schema is not supported (its values would be untyped)")
+	}
+	return nil
+}
+
 // getType describes the property or parameter prop. It follows OpenApiParser.getType of the Java
 // generator, which the SDK's field types depend on.
 func (p *parser) getType(prop *Obj, propName string, forModel, requiredInStruct bool) (TypeDef, error) {
@@ -267,6 +290,12 @@ func (p *parser) getType(prop *Obj, propName string, forModel, requiredInStruct 
 		PropertyName: propName,
 		Doc:          prop.Str("description"),
 		Required:     requiredInStruct || isRequired(prop),
+	}
+	if err := checkSupported(prop); err != nil {
+		return td, err
+	}
+	if err := checkSupported(prop.Obj("schema")); err != nil {
+		return td, err
 	}
 
 	ref := prop.Str("$ref")
@@ -296,6 +325,9 @@ func (p *parser) getType(prop *Obj, propName string, forModel, requiredInStruct 
 			return td, nil
 		}
 		// A schema without properties, such as an array, is described inline.
+		if err := checkSupported(target); err != nil {
+			return td, fmt.Errorf("%s: %w", refType, err)
+		}
 		prop = target
 		td.RefType = refType
 	}
@@ -316,6 +348,9 @@ func (p *parser) getType(prop *Obj, propName string, forModel, requiredInStruct 
 	td.ArrayType = items.Str("type")
 	if td.Format == "" {
 		td.Format = items.Str("format")
+	}
+	if td.Type == "" && td.RefType == "" && !prop.Has("enum") {
+		return td, fmt.Errorf("schema has neither a type nor a $ref")
 	}
 
 	if prop.Has("enum") {
