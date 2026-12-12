@@ -1,0 +1,9 @@
+[submodule "sources/go-algorand"]
+	path = sources/go-algorand
+	url = https://github.com/algorand/go-algorand
+[submodule "sources/indexer"]
+	path = sources/indexer
+	url = https://github.com/algorand/indexer
+[submodule "sources/--force"]
+	path = sources/--force
+	url = https://github.com/algorand/go-algorand
