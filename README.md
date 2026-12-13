@@ -6,7 +6,8 @@ replaces the Java/Velocity generator in
 [algorand/generator](https://github.com/algorand/generator), and it reads
 OpenAPI 3.0 and 3.1 specs directly.
 
-The first argument selects the SDK (`go`, `java`, `typescript`, or `python`):
+The first argument selects the SDK (`go`, `java`, `typescript`, `python`, or
+`swift`):
 
 ```bash
 go run . go -sdk path/to/go-algorand-sdk \
@@ -22,6 +23,7 @@ What each language generates:
 | `java` | java-algorand-sdk | `src/main/java/com/algorand/algosdk/v2/client`: `model` (including the merged `Enums.java`), `algod`, `indexer`, and `common/AlgodClient.java` and `common/IndexerClient.java` |
 | `typescript` | js-algorand-sdk | `src/client/v2/{algod,indexer}/models/types.ts` (the clients are hand-written) |
 | `python` | py-algorand-sdk | `algosdk/v2client/models`: one module per model and `__init__.py` (the clients and `simulate_request.py` are hand-written) |
+| `swift` | a Swift package | `Sources/AlgorandClient`: `Runtime`, and `Algod` and `Indexer`, each with its client and `Models` (see "Swift" below) |
 
 Both `-algod` and `-indexer` are required. The two APIs share model files (see
 "Algod and indexer models" below), so generating from one spec alone would
@@ -107,6 +109,44 @@ that algod documents keeps algod's description.
 TypeScript keeps a separate `types.ts` per API, so its models are not merged:
 each file follows its own spec.
 
+## Swift
+
+There is no earlier Swift SDK, so the Swift generator (`internal/swift`) is not
+bound by the compatibility rules above. It reads the specs as written
+(`spec.AlgodNoLegacy` and `spec.IndexerNoLegacy`) and walks the normalized
+document itself instead of using `spec.API`:
+
+- **Names** come from `x-go-name` where the spec has one, and otherwise from
+  the spec name with Go's initialisms, so `x-go-name: AssetID` and `asset-id`
+  both become `assetID`. Algod and indexer models live in separate
+  namespaces (`Algod.Account`, `Indexer.Account`) instead of being merged.
+- **Protocol structures**: `Block`, `BlockCertificate`, `LedgerStateDelta`,
+  `SignedTransaction`, and every schema they reference are generated as full
+  models rather than opaque values. They follow Algorand's canonical encoding:
+  an absent field holds its zero value, zero values are omitted when encoding,
+  and in msgpack addresses are 32 raw bytes.
+- **Encodings**: models decode from and encode to both JSON and msgpack.
+  Operations that offer msgpack are requested as msgpack, which keeps the bytes
+  that JSON loses (`x-algorand-lossy-json`). Go strings that may hold raw bytes
+  are `ByteString`.
+- **Clients**: `AlgodClient` and `IndexerClient` have one `async throws`
+  method per operation, over a replaceable `HTTPTransport` (`URLSession` by
+  default). Enums accept values they do not list.
+
+The generated module depends only on Foundation. Its runtime (JSON and msgpack
+coding, `Address`, `BlockHash`, and HTTP) is copied from
+`internal/swift/runtime`. The generator replaces `Runtime`, `Algod`, and
+`Indexer` under `Sources/AlgorandClient`, and writes a `Package.swift` if the
+SDK directory has none.
+
+The spec's encoding hints describe what its JSON types cannot:
+`x-algorand-format: Address` and `BlockHash`, whose msgpack and JSON forms
+differ, and `x-algorand-key-format`, the Go key type of a map, which msgpack
+keeps (see go-algorand's `daemon/algod/api/README.md`). A map in a protocol
+structure without a key format fails to generate. For the legacy languages,
+`AlgodCompat` drops the address hints that the legacy spec did not have, as
+go-algorand's `ALGOD_LEGACY_OVERRIDES` does for `algod.oas2.json`.
+
 Models are generated only for schemas reachable from operations that are not
 tagged `private` or `experimental`. Schemas used only inside an
 `x-algorand-format` schema are also left out.
@@ -121,9 +161,12 @@ tagged `private` or `experimental`. Schemas used only inside an
 | `internal/java` | Java emitter, ported from the Java generator's `JavaGenerator` |
 | `internal/typescript` | TypeScript emitter and type overrides, ported from `typescript_templates` |
 | `internal/python` | Python emitter in the style of the SDK's openapi-generator models |
+| `internal/swift` | Swift emitter: the document walk (`model.go`), source output (`emit.go`), naming (`names.go`), and the Swift runtime (`runtime`) |
 | `internal/snapshot` | Helpers for the snapshot tests |
 
-Each language package exports one function, `Generate(sdkDir string, apis []*spec.API) error`.
+Each language package exports one function, `Generate`. The legacy languages
+take the parsed APIs (`Generate(sdkDir string, algod, indexer *spec.API) error`);
+Swift takes the spec paths (`Generate(sdkDir, algodSpec, indexerSpec string) error`).
 
 ## Tests
 
@@ -142,3 +185,15 @@ go test ./internal/... -run TestSnapshot -update
 
 To check SDK compatibility, generate into a clean checkout of each SDK and
 review `git diff`: only documentation and ordering changes are expected.
+
+The Swift snapshot skips the Swagger 2.0 comparison, because the conversion
+drops `x-go-name` and the msgpack media types. `TestSwiftBuild` generates the
+Swift package from the specs in `sources/` (the go-algorand and indexer
+submodules), builds it, and runs the Swift tests in
+`internal/swift/testdata/SwiftTests`. It needs a Swift toolchain, so it runs
+only when asked:
+
+```bash
+git submodule update --init sources/go-algorand sources/indexer
+go test ./internal/swift -run TestSwiftBuild -swift
+```

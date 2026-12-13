@@ -44,9 +44,21 @@ func loadSpec(path string, compat Compat) (*Obj, error) {
 	return doc, nil
 }
 
+// LoadDocument reads and normalizes the spec at path, for generators that read the document
+// rather than the API that Load parses from it.
+func LoadDocument(path string, compat Compat) (*Obj, error) {
+	return loadSpec(path, compat)
+}
+
+// ResolvePointer returns the value at a local JSON pointer such as "#/components/schemas/Foo",
+// or nil.
+func ResolvePointer(root *Obj, ref string) any { return resolvePointer(root, ref) }
+
 // normalize rewrites OpenAPI 3.x constructs into the single shape the parser reads:
-//   - A nullable reference (anyOf of a $ref and {type: null}) becomes the $ref.
-//   - A type list such as ["string", "null"] becomes its single non-null type.
+//   - A nullable reference (anyOf of a $ref and {type: null}) becomes the $ref, marked with
+//     x-nullable as in Swagger 2.0.
+//   - A type list such as ["string", "null"] becomes its single non-null type, marked with
+//     x-nullable.
 //   - A $ref to a component schema with x-algorand-format becomes an inline schema holding only
 //     the type, the hint, and a description, because the SDK maps the hint to a hand-written
 //     type. A description next to the $ref replaces the schema's own.
@@ -56,13 +68,14 @@ func loadSpec(path string, compat Compat) (*Obj, error) {
 //   - A parameter's schema keywords move onto the parameter.
 //   - A requestBody becomes a parameter with "in": "body".
 //   - A response's content becomes a single schema.
+//   - Both record their media types as x-content-types.
 func normalize(doc *Obj, compat Compat) error {
 	schemas := doc.Obj("components").Obj("schemas")
 
 	inline := map[string]*Obj{}
 	for _, name := range schemas.keys() {
 		s := schemas.Obj(name)
-		if f := s.Str("x-algorand-format"); f != "" {
+		if f := s.Str("x-algorand-format"); f != "" && !compat.keepEncodedSchemas {
 			if !s.Has("type") {
 				return fmt.Errorf("schema %q has x-algorand-format but no type", name)
 			}
@@ -163,6 +176,7 @@ func normalize(doc *Obj, compat Compat) error {
 				if s := pickContentSchema(rb.Obj("content")); s != nil {
 					body.Set("schema", s)
 				}
+				body.Set("x-content-types", contentTypes(rb.Obj("content")))
 				op.Set("parameters", append(op.Arr("parameters"), body))
 				op.Del("requestBody")
 			}
@@ -178,7 +192,7 @@ func normalize(doc *Obj, compat Compat) error {
 }
 
 // dropIntegerFormats applies Compat.dropGoTypedIntegerFormats, keptIntegerFormats, and
-// droppedFormats to a normalized document.
+// droppedFormats to a normalized document, and removes Compat.droppedAddressHints.
 func dropIntegerFormats(doc *Obj, compat Compat) error {
 	if compat.dropGoTypedIntegerFormats {
 		kept := map[*Obj]bool{}
@@ -221,6 +235,13 @@ func dropIntegerFormats(doc *Obj, compat Compat) error {
 			return fmt.Errorf("dropped format %q is not a schema with a format", ptr)
 		}
 		o.Del("format")
+	}
+	for _, ptr := range compat.droppedAddressHints {
+		o, ok := resolvePointer(doc, ptr).(*Obj)
+		if !ok || o.Str("x-algorand-format") != "Address" {
+			return fmt.Errorf("dropped address hint %q is not a schema with x-algorand-format Address", ptr)
+		}
+		o.Del("x-algorand-format")
 	}
 	return nil
 }
@@ -277,6 +298,7 @@ func rewriteSchemas(node any, inline map[string]*Obj) (any, error) {
 			merged := n.Copy()
 			merged.Del("anyOf")
 			merged.Set("$ref", ref.Get("$ref"))
+			merged.Set("x-nullable", true)
 			n = merged
 		}
 		if ref := n.Str("$ref"); strings.HasPrefix(ref, schemaRefPrefix) {
@@ -303,6 +325,9 @@ func rewriteSchemas(node any, inline map[string]*Obj) (any, error) {
 						return nil, fmt.Errorf("type list %v has more than one non-null type", list)
 					}
 					out.Set(k, nonNull[0])
+					if len(list) > 1 {
+						out.Set("x-nullable", true)
+					}
 					continue
 				}
 			}
@@ -356,7 +381,18 @@ func normalizeResponse(resp *Obj) {
 	if s := pickContentSchema(content); s != nil {
 		resp.Set("schema", s)
 	}
+	resp.Set("x-content-types", contentTypes(content))
 	resp.Del("content")
+}
+
+// contentTypes returns the media types of a content object, which normalize records as
+// x-content-types next to the schema it picks.
+func contentTypes(content *Obj) []any {
+	var types []any
+	for _, ct := range content.keys() {
+		types = append(types, ct)
+	}
+	return types
 }
 
 func pickContentSchema(content *Obj) *Obj {

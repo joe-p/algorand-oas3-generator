@@ -35,6 +35,15 @@ type Compat struct {
 	// droppedFormats lists JSON pointers, into the normalized OpenAPI 3 document, of integers
 	// without x-go-type whose format the legacy spec left out.
 	droppedFormats []string
+	// droppedAddressHints lists JSON pointers, into the normalized OpenAPI 3 document, of strings
+	// whose x-algorand-format Address hint the legacy spec did not have. The SDKs map the hint to
+	// an address type, which would change their field types.
+	droppedAddressHints []string
+	// keepEncodedSchemas keeps component schemas with x-algorand-format, such as Block and
+	// SignedTransaction, as ordinary schemas with their properties instead of inlining their
+	// references as opaque hints. Only LoadDocument honors it; Load's parser maps the hints to
+	// hand-written SDK types.
+	keepEncodedSchemas bool
 }
 
 // AlgodCompat configures algod.
@@ -62,6 +71,18 @@ var AlgodCompat = Compat{
 		"#/components/schemas/PendingTransactionResponse/properties/close-rewards",
 		"#/components/responses/PendingTransactionsResponse/schema/properties/total-transactions",
 	},
+	// These mirror the x-algorand-format removals in ALGOD_LEGACY_OVERRIDES.
+	droppedAddressHints: []string{
+		"#/components/parameters/address",
+		"#/components/schemas/Account/properties/address",
+		"#/components/schemas/AccountStateDelta/properties/address",
+		"#/components/schemas/AssetParams/properties/clawback",
+		"#/components/schemas/AssetParams/properties/creator",
+		"#/components/schemas/AssetParams/properties/freeze",
+		"#/components/schemas/AssetParams/properties/manager",
+		"#/components/schemas/AssetParams/properties/reserve",
+		"#/components/schemas/GenesisAllocation/properties/addr",
+	},
 }
 
 // IndexerCompat configures indexer.
@@ -70,6 +91,13 @@ var IndexerCompat = Compat{
 	AuthHeader: "X-Indexer-API-Token",
 	modelSkip:  []string{"PostParticipationResponse", "ParticipationKey", "ParticipationKeysResponse"},
 }
+
+// AlgodNoLegacy configures algod for an SDK with no legacy API to keep (Swift): the spec is
+// read as written, and the msgpack-encoded protocol schemas keep their properties.
+var AlgodNoLegacy = Compat{Name: "algod", AuthHeader: "X-Algo-API-Token", keepEncodedSchemas: true}
+
+// IndexerNoLegacy configures indexer for an SDK with no legacy API to keep.
+var IndexerNoLegacy = Compat{Name: "indexer", AuthHeader: "X-Indexer-API-Token", keepEncodedSchemas: true}
 
 // Contains reports whether list contains s.
 func Contains(list []string, s string) bool {
