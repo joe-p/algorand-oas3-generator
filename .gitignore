@@ -1,0 +1,3 @@
+# Build output of snapshots built in place, such as the Rust workspace.
+**/testdata/snapshot/target/
+**/testdata/snapshot/Cargo.lock

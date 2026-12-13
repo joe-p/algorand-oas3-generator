@@ -268,10 +268,11 @@ indexer specs in `sources/` (`algod.oas3.yml` and `indexer.oas2.json`) and
 compares it with the package's `testdata/snapshot`. The snapshots are this
 generator's own reviewed output, not code from the SDKs, so the tests catch
 unintended output changes rather than proving SDK compatibility. The
-TypeScript snapshot is not run through prettier, and the Rust
-snapshot leaves out the runtime files, which are copied verbatim. The Rust
-snapshot includes the manifests and `lib.rs` files that Generate writes when
-missing. The Python snapshot passes
+TypeScript snapshot is not run through prettier. The Rust snapshot is the
+whole workspace that Generate writes into an empty directory, runtime and
+manifests included, so it builds as is: `cargo test` or `cargo doc` in
+`internal/rust/testdata/snapshot` works, and its `target` and `Cargo.lock`
+are ignored by git and by the snapshot tests. The Python snapshot passes
 `black -l 79 --check` with black 23; later versions reformat the docstring in
 `__init__.py`. After an intended output change, or after moving a submodule,
 run:

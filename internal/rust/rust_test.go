@@ -65,8 +65,8 @@ func TestDocComment(t *testing.T) {
 }
 
 // TestSnapshot checks the code generated from the algod and indexer specs in sources/ against
-// testdata/snapshot. The runtime files are copied verbatim, so they are left out; the scaffold
-// that Generate writes only when missing is included.
+// testdata/snapshot. The snapshot is the whole workspace that Generate writes into an empty
+// directory, including the runtime and the scaffold, so it builds as is with cargo.
 func TestSnapshot(t *testing.T) {
 	algod, indexer := snapshot.SourceSpecs(t)
 	apis, err := buildAPIs(algod, indexer)
@@ -76,11 +76,6 @@ func TestSnapshot(t *testing.T) {
 	files, err := generateFiles(apis)
 	if err != nil {
 		t.Fatal(err)
-	}
-	for rel := range files {
-		if strings.Contains(rel, "/src/runtime/") {
-			delete(files, rel)
-		}
 	}
 	for rel, src := range scaffoldFiles(apis) {
 		files[rel] = src

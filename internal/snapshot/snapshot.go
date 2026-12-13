@@ -67,13 +67,28 @@ func LoadSources(t *testing.T) (algod, indexer *spec.API) {
 	return algod, indexer
 }
 
-// ReadTree returns the files under root by slash-separated path relative to root.
+// buildOutput are the files and directories that building a snapshot in place creates, such as
+// cargo's target directory and lock file. They are not part of the snapshot: ReadTree skips
+// them and Check -update keeps them.
+var buildOutput = map[string]bool{"target": true, "Cargo.lock": true}
+
+// ReadTree returns the files under root by slash-separated path relative to root, without build
+// output.
 func ReadTree(t *testing.T, root string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
 			return err
+		}
+		if path != root && buildOutput[d.Name()] {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -95,8 +110,12 @@ func Check(t *testing.T, name string, got map[string]string) {
 	t.Helper()
 	dir := filepath.Join("testdata", "snapshot")
 	if *update {
-		if err := os.RemoveAll(dir); err != nil {
-			t.Fatal(err)
+		if _, err := os.Stat(dir); err == nil {
+			for rel := range ReadTree(t, dir) {
+				if err := os.Remove(filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 		for rel, src := range got {
 			path := filepath.Join(dir, filepath.FromSlash(rel))

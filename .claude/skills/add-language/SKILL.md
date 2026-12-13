@@ -92,8 +92,11 @@ Mirror `internal/rust/rust_test.go`:
 - `TestNames`: casing and enum case names (copy Rust's cases; `txid` → `txid`, `IDs` → `ids`,
   `KVMods` → `kv_mods`, `AppID` → `app_id`), plus keyword escaping.
 - `TestDocComment` if the target's doc tool interprets comment text.
-- `TestSnapshot`: `snapshot.SourceSpecs(t)` + `snapshot.Check`, excluding runtime files. Create the
-  snapshot with `go test ./internal/<lang> -run TestSnapshot -update` and **review it**.
+- `TestSnapshot`: `snapshot.SourceSpecs(t)` + `snapshot.Check` over everything `Generate` writes
+  into an empty directory (runtime and scaffold included), so the snapshot is a package that builds
+  as is. Create it with `go test ./internal/<lang> -run TestSnapshot -update`, **review it**, and
+  build it in place. If the build leaves output in the snapshot, add its names to `buildOutput` in
+  `internal/snapshot/snapshot.go` and to `.gitignore`.
 - `TestGenerateKeepsScaffold`: existing manifests survive regeneration.
 - `TestAllOf`: which compositions are accepted and rejected, and the repeated-key error.
 - `TestReservedNames` (and `TestRecursion` where relevant).
