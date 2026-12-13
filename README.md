@@ -158,12 +158,13 @@ document itself instead of using `spec.API`:
 
 The generated modules depend only on Foundation. Their runtime is copied from
 `internal/swift/runtime`, which has a directory per module: JSON and msgpack
-coding, `Address`, `BlockHash`, and `Block.decodedTransactions` go into
+coding, `Address`, `BlockHash`, and `Block.signedTransactions` go into
 `AlgorandProtocol`, and HTTP into `AlgorandHTTP`. A block stores its
 transactions without the genesis ID and hash they share with it;
-`decodedTransactions` restores them, as go-algorand's
-`BlockHeader.DecodeSignedTxn` does, so that transaction IDs and signatures
-check out. The consensus versions before v16, which did not require a genesis
+`signedTransactions` restores them, as go-algorand's
+`BlockHeader.DecodeSignedTxn` does. Both fields are part of what a
+transaction's ID and signatures are computed over, so they must be restored for
+those to match. The consensus versions before v16, which did not require a genesis
 hash, are listed there. The generator replaces `Runtime` and `Models` under
 `Sources/AlgorandProtocol`, `Runtime` under `Sources/AlgorandHTTP`, and the
 client file and `Models` under each API module. It writes a `Package.swift`,

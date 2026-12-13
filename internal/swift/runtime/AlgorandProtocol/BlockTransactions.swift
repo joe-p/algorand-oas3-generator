@@ -5,9 +5,14 @@ import Foundation
 // transaction is the one that was signed: its ID and signatures depend on both fields.
 
 extension Block {
-    /// The block's transactions as they were signed, with their apply data.
-    public var decodedTransactions: [SignedTransactionWithApplyData] {
-        transactions.map { $0.decoded(in: self) }
+    /// The block's transactions as they were signed, with their apply data. `transactions`
+    /// holds them as the block stores them, without the genesis ID and hash they share with the
+    /// block. Those fields are part of what is hashed and signed, so a stored transaction's ID
+    /// and signatures do not match until they are restored.
+    public var signedTransactions: [SignedTransactionWithApplyData] {
+        transactions.map {
+            SignedTransactionWithApplyData(signedTransaction: $0.signedTransaction(in: self), applyData: $0.applyData)
+        }
     }
 
     /// The consensus versions before v16, which did not require a transaction to name its
@@ -23,8 +28,8 @@ extension Block {
 
 extension SignedTransactionInBlock {
     /// The transaction as it was signed, with the genesis ID and hash that `block` holds for it
-    /// restored, and its apply data.
-    public func decoded(in block: Block) -> SignedTransactionWithApplyData {
+    /// restored.
+    public func signedTransaction(in block: Block) -> SignedTransaction {
         var signed = signedTransaction
         if hasGenesisID {
             signed.transaction.genesisID = block.genesisID
@@ -32,6 +37,6 @@ extension SignedTransactionInBlock {
         if hasGenesisHash || !Block.versionsWithoutRequiredGenesisHash.contains(block.currentProtocol) {
             signed.transaction.genesisHash = block.genesisHash
         }
-        return SignedTransactionWithApplyData(signedTransaction: signed, applyData: applyData)
+        return signed
     }
 }

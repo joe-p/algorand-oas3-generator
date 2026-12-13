@@ -107,17 +107,17 @@ final class CanonicalModelTests: XCTestCase {
         var block = Block(genesisID: "testnet-v1.0", genesisHash: genesisHash, currentProtocol: "future", transactions: [stripped, withID])
 
         // From v16 on, the genesis hash is always restored, and the genesis ID when flagged.
-        let decoded = block.decodedTransactions
+        let decoded = block.signedTransactions
         XCTAssertEqual(decoded.map(\.signedTransaction.transaction.genesisHash), [genesisHash, genesisHash])
         XCTAssertEqual(decoded.map(\.signedTransaction.transaction.genesisID), ["", "testnet-v1.0"])
         XCTAssertEqual(decoded[0].applyData.closingAmount, 4)
 
         // Before v16, only a flagged genesis hash is restored.
         block.currentProtocol = "https://github.com/algorand/spec/tree/a26ed78ed8f834e2b9ccb6eb7d3ee9f629a6e622"
-        XCTAssertEqual(stripped.decoded(in: block).signedTransaction.transaction.genesisHash, Data())
+        XCTAssertEqual(stripped.signedTransaction(in: block).transaction.genesisHash, Data())
         var withHash = stripped
         withHash.hasGenesisHash = true
-        XCTAssertEqual(withHash.decoded(in: block).signedTransaction.transaction.genesisHash, genesisHash)
+        XCTAssertEqual(withHash.signedTransaction(in: block).transaction.genesisHash, genesisHash)
     }
 
     func testAbsentFieldsDecodeAsZero() throws {
