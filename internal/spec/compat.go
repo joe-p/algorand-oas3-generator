@@ -39,6 +39,9 @@ type Compat struct {
 	// whose x-algorand-format Address hint the legacy spec did not have. The SDKs map the hint to
 	// an address type, which would change their field types.
 	droppedAddressHints []string
+	// addedDigestHints lists operation parameters, as "method path name", that take a transaction
+	// ID but whose spec has no x-algorand-format Digest hint for it.
+	addedDigestHints []string
 	// keepEncodedSchemas keeps component schemas with x-algorand-format, such as Block and
 	// SignedTransaction, as ordinary schemas with their properties instead of inlining their
 	// references as opaque hints. Only LoadDocument honors it; Load's parser maps the hints to
@@ -97,7 +100,14 @@ var IndexerCompat = Compat{
 var AlgodNoLegacy = Compat{Name: "algod", AuthHeader: "X-Algo-API-Token", keepEncodedSchemas: true}
 
 // IndexerNoLegacy configures indexer for an SDK with no legacy API to keep.
-var IndexerNoLegacy = Compat{Name: "indexer", AuthHeader: "X-Indexer-API-Token", keepEncodedSchemas: true}
+var IndexerNoLegacy = Compat{
+	Name:               "indexer",
+	AuthHeader:         "X-Indexer-API-Token",
+	keepEncodedSchemas: true,
+	// The indexer spec has no Digest hints. Its group-id parameter is base64 rather than the
+	// base32 form of a Digest parameter, so it stays a string.
+	addedDigestHints: []string{"get /v2/transactions txid", "get /v2/transactions/{txid} txid"},
+}
 
 // Contains reports whether list contains s.
 func Contains(list []string, s string) bool {

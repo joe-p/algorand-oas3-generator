@@ -20,7 +20,7 @@ public struct Transaction: Hashable, Sendable, WireConvertible {
     /// Application call arguments.
     public var applicationArgs: [Data] = []
     /// OnCompletion action (0=NoOp, 1=OptIn, 2=CloseOut, 3=ClearState, 4=UpdateApplication, 5=DeleteApplication).
-    public var onCompletion: UInt64 = 0
+    public var onCompletion: OnCompletion = .noOp
     /// Approval program bytecode.
     public var approvalProgram: Data = Data()
     /// Asset parameters in canonical wire encoding.
@@ -113,7 +113,7 @@ public struct Transaction: Hashable, Sendable, WireConvertible {
         access: [ResourceRef] = [],
         amount: UInt64 = 0,
         applicationArgs: [Data] = [],
-        onCompletion: UInt64 = 0,
+        onCompletion: OnCompletion = .noOp,
         approvalProgram: Data = Data(),
         assetParams: RawAssetParams = .init(),
         foreignAssets: [UInt64] = [],
@@ -216,7 +216,7 @@ public struct Transaction: Hashable, Sendable, WireConvertible {
         self.access = try o.optional("al") ?? []
         self.amount = try o.optional("amt") ?? 0
         self.applicationArgs = try o.optional("apaa") ?? []
-        self.onCompletion = try o.optional("apan") ?? 0
+        self.onCompletion = try o.optional("apan") ?? .noOp
         self.approvalProgram = try o.optional("apap") ?? Data()
         self.assetParams = try o.optional("apar") ?? .init()
         self.foreignAssets = try o.optional("apas") ?? []

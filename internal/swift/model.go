@@ -425,6 +425,11 @@ func (b *builder) resolve(s *spec.Obj, st site) (typ, zero string, err error) {
 
 	switch t := s.Str("type"); t {
 	case "integer":
+		if s.Str("x-algorand-format") == "OnCompletion" {
+			// Not a reserved name: the indexer's string enum of the same name is Indexer.OnCompletion,
+			// and indexer models never use this one.
+			return "OnCompletion", ".noOp", nil
+		}
 		typ, err := integerType(s)
 		return typ, "0", err
 	case "number":

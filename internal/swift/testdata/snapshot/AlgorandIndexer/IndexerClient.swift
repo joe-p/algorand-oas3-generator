@@ -132,7 +132,7 @@ public struct IndexerClient: Sendable {
     ///   - round: Include results for the specified round.
     ///   - sigType: SigType filters just results using the specified type of signature: * sig - Standard * msig - MultiSig * lsig - LogicSig * pqsig - Post-Quantum
     ///   - txid: Lookup the specific transaction by ID.
-    public func lookupAccountTransactions(accountID: String, afterTime: String? = nil, assetID: UInt64? = nil, beforeTime: String? = nil, currencyGreaterThan: UInt64? = nil, currencyLessThan: UInt64? = nil, limit: UInt64? = nil, maxRound: UInt64? = nil, minRound: UInt64? = nil, next: String? = nil, notePrefix: Data? = nil, rekeyTo: Bool? = nil, round: UInt64? = nil, sigType: Indexer.SigType? = nil, txType: Indexer.TxType? = nil, txid: String? = nil) async throws -> Indexer.TransactionsResponse {
+    public func lookupAccountTransactions(accountID: String, afterTime: String? = nil, assetID: UInt64? = nil, beforeTime: String? = nil, currencyGreaterThan: UInt64? = nil, currencyLessThan: UInt64? = nil, limit: UInt64? = nil, maxRound: UInt64? = nil, minRound: UInt64? = nil, next: String? = nil, notePrefix: Data? = nil, rekeyTo: Bool? = nil, round: UInt64? = nil, sigType: Indexer.SigType? = nil, txType: Indexer.TxType? = nil, txid: SHA512_256Digest? = nil) async throws -> Indexer.TransactionsResponse {
         var query = QueryItems()
         query.add("after-time", afterTime)
         query.add("asset-id", assetID)
@@ -184,7 +184,7 @@ public struct IndexerClient: Sendable {
     ///   - next: The next page of results. Use the next token provided by the previous results.
     ///   - senderAddress: Only include transactions with this sender address.
     ///   - txid: Lookup the specific transaction by ID.
-    public func lookupApplicationLogsByID(applicationID: UInt64, limit: UInt64? = nil, maxRound: UInt64? = nil, minRound: UInt64? = nil, next: String? = nil, senderAddress: Address? = nil, txid: String? = nil) async throws -> Indexer.ApplicationLogsResponse {
+    public func lookupApplicationLogsByID(applicationID: UInt64, limit: UInt64? = nil, maxRound: UInt64? = nil, minRound: UInt64? = nil, next: String? = nil, senderAddress: Address? = nil, txid: SHA512_256Digest? = nil) async throws -> Indexer.ApplicationLogsResponse {
         var query = QueryItems()
         query.add("limit", limit)
         query.add("max-round", maxRound)
@@ -245,7 +245,7 @@ public struct IndexerClient: Sendable {
     ///   - round: Include results for the specified round.
     ///   - sigType: SigType filters just results using the specified type of signature: * sig - Standard * msig - MultiSig * lsig - LogicSig * pqsig - Post-Quantum
     ///   - txid: Lookup the specific transaction by ID.
-    public func lookupAssetTransactions(assetID: UInt64, address: Address? = nil, addressRole: Indexer.AddressRole? = nil, afterTime: String? = nil, beforeTime: String? = nil, currencyGreaterThan: UInt64? = nil, currencyLessThan: UInt64? = nil, excludeCloseTo: Bool? = nil, limit: UInt64? = nil, maxRound: UInt64? = nil, minRound: UInt64? = nil, next: String? = nil, notePrefix: Data? = nil, rekeyTo: Bool? = nil, round: UInt64? = nil, sigType: Indexer.SigType? = nil, txType: Indexer.TxType? = nil, txid: String? = nil) async throws -> Indexer.TransactionsResponse {
+    public func lookupAssetTransactions(assetID: UInt64, address: Address? = nil, addressRole: Indexer.AddressRole? = nil, afterTime: String? = nil, beforeTime: String? = nil, currencyGreaterThan: UInt64? = nil, currencyLessThan: UInt64? = nil, excludeCloseTo: Bool? = nil, limit: UInt64? = nil, maxRound: UInt64? = nil, minRound: UInt64? = nil, next: String? = nil, notePrefix: Data? = nil, rekeyTo: Bool? = nil, round: UInt64? = nil, sigType: Indexer.SigType? = nil, txType: Indexer.TxType? = nil, txid: SHA512_256Digest? = nil) async throws -> Indexer.TransactionsResponse {
         var query = QueryItems()
         query.add("address", address)
         query.add("address-role", addressRole)
@@ -281,7 +281,7 @@ public struct IndexerClient: Sendable {
     }
 
     /// Lookup a single transaction.
-    public func lookupTransaction(txid: String) async throws -> Indexer.TransactionResponse {
+    public func lookupTransaction(txid: SHA512_256Digest) async throws -> Indexer.TransactionResponse {
         let query = QueryItems()
         let body = try await APIRequest.send(transport, method: "GET", path: "/v2/transactions/\(pathComponent(txid))", query: query)
         return try APIRequest.decode(body, format: .json)
@@ -431,7 +431,7 @@ public struct IndexerClient: Sendable {
     ///   - round: Include results for the specified round.
     ///   - sigType: SigType filters just results using the specified type of signature: * sig - Standard * msig - MultiSig * lsig - LogicSig * pqsig - Post-Quantum
     ///   - txid: Lookup the specific transaction by ID.
-    public func searchForTransactions(address: Address? = nil, addressRole: Indexer.AddressRole? = nil, afterTime: String? = nil, applicationID: UInt64? = nil, assetID: UInt64? = nil, beforeTime: String? = nil, currencyGreaterThan: UInt64? = nil, currencyLessThan: UInt64? = nil, excludeCloseTo: Bool? = nil, groupID: Data? = nil, limit: UInt64? = nil, maxRound: UInt64? = nil, minRound: UInt64? = nil, next: String? = nil, notePrefix: Data? = nil, rekeyTo: Bool? = nil, round: UInt64? = nil, sigType: Indexer.SigType? = nil, txType: Indexer.TxType? = nil, txid: String? = nil) async throws -> Indexer.TransactionsResponse {
+    public func searchForTransactions(address: Address? = nil, addressRole: Indexer.AddressRole? = nil, afterTime: String? = nil, applicationID: UInt64? = nil, assetID: UInt64? = nil, beforeTime: String? = nil, currencyGreaterThan: UInt64? = nil, currencyLessThan: UInt64? = nil, excludeCloseTo: Bool? = nil, groupID: Data? = nil, limit: UInt64? = nil, maxRound: UInt64? = nil, minRound: UInt64? = nil, next: String? = nil, notePrefix: Data? = nil, rekeyTo: Bool? = nil, round: UInt64? = nil, sigType: Indexer.SigType? = nil, txType: Indexer.TxType? = nil, txid: SHA512_256Digest? = nil) async throws -> Indexer.TransactionsResponse {
         var query = QueryItems()
         query.add("address", address)
         query.add("address-role", addressRole)

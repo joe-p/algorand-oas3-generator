@@ -168,7 +168,12 @@ the bytes each kind of signature is made over (`BytesToSign`), and
 `BlockHeader.hash`. Each is the SHA-512/256 of one of go-algorand's
 `protocol.HashID` prefixes followed by canonical msgpack or raw bytes, so they
 need no cryptography beyond the module's own SHA-512/256; signing and signature
-verification, which need Ed25519, are left to the SDK. A block stores its
+verification, which need Ed25519, are left to the SDK. `SignedTransactions.swift`
+encodes and decodes signed transactions written back to back in msgpack (the
+body of a group submission, and goal's .stxn files), and merges the
+subsignatures of copies of a multisig transaction (`mergingMultisig`).
+`OnCompletion.swift` holds the type of `Transaction.onCompletion`, an integer
+with named values that keeps values it does not list. A block stores its
 transactions without the genesis ID and hash they share with it;
 `signedTransactions` restores them, as go-algorand's
 `BlockHeader.DecodeSignedTxn` does. Both fields are part of what a
@@ -187,11 +192,16 @@ The spec's encoding hints describe what its JSON types cannot:
 differ, `Digest`, a SHA-512/256 digest such as a group ID or genesis hash, which
 becomes `SHA512_256Digest` rather than `Data` (named after CryptoKit's digest
 types, so as not to clash with CryptoKit's `Digest` protocol, which it conforms
-to where CryptoKit exists), and `x-algorand-key-format`, the Go key type of a map, which msgpack
+to where CryptoKit exists; on a path or query parameter, such as a transaction
+ID, it is base32), `OnCompletion`, the integer action of an application call, and `x-algorand-key-format`, the Go key type of a map, which msgpack
 keeps (see go-algorand's `daemon/algod/api/README.md`). A map in a protocol
 structure without a key format fails to generate. For the legacy languages,
 `AlgodCompat` drops the address hints that the legacy spec did not have, as
-go-algorand's `ALGOD_LEGACY_OVERRIDES` does for `algod.oas2.json`.
+go-algorand's `ALGOD_LEGACY_OVERRIDES` does for `algod.oas2.json`; the legacy
+generators ignore the `Digest` and `OnCompletion` hints. The indexer spec has no
+`Digest` hints, so `IndexerNoLegacy` adds them to its `txid` parameters
+(`addedDigestHints`). Its `group-id` parameter stays bytes, since indexer takes
+it as base64.
 
 Models are generated only for schemas reachable from operations that are not
 tagged `private` or `experimental`. Schemas used only inside an

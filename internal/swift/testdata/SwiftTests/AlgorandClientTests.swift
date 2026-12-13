@@ -281,6 +281,73 @@ final class IdentifierTests: XCTestCase {
     }
 }
 
+final class SignedTransactionTests: XCTestCase {
+    let members = (1...3).map { try! Address(publicKey: Data(repeating: UInt8($0), count: 32)) }
+
+    var payment: Transaction {
+        Transaction(amount: 5, fee: 1000, firstValid: 1, lastValid: 2, receiver: members[0], sender: members[1], type: .pay)
+    }
+
+    func testOnCompletion() throws {
+        var call = Transaction(onCompletion: .optIn, applicationID: 7, type: .appl)
+        XCTAssertEqual(try WireValue(msgpack: call.encoded(.msgpack))["apan"], .uint(1))
+        XCTAssertEqual(try Transaction(data: call.encoded(.msgpack), format: .msgpack).onCompletion, .optIn)
+        // NoOp is the zero value, so it is omitted.
+        call.onCompletion = .noOp
+        XCTAssertNil(try WireValue(msgpack: call.encoded(.msgpack))["apan"])
+        // A value not listed is kept.
+        let future = try Transaction(data: Data(#"{"apan":9,"type":"appl"}"#.utf8), format: .json)
+        XCTAssertEqual(future.onCompletion.rawValue, 9)
+        XCTAssertEqual(future.onCompletion.description, "9")
+        XCTAssertEqual(OnCompletion.deleteApplication.description, "DeleteApplication")
+    }
+
+    func testConcatenatedMsgpack() throws {
+        let transactions = [
+            SignedTransaction(signature: Data(repeating: 1, count: 64), transaction: payment),
+            SignedTransaction(authAddr: members[2], signature: Data(repeating: 2, count: 64), transaction: payment),
+        ]
+        let data = transactions.concatenatedMsgpack()
+        XCTAssertEqual(data, transactions[0].encoded(.msgpack) + transactions[1].encoded(.msgpack))
+        XCTAssertEqual(try [SignedTransaction](concatenatedMsgpack: data), transactions)
+        XCTAssertEqual(try [SignedTransaction](concatenatedMsgpack: Data()), [])
+        // A truncated second transaction is reported by its index.
+        XCTAssertThrowsError(try [SignedTransaction](concatenatedMsgpack: data.dropLast())) { error in
+            XCTAssertEqual((error as? WireError)?.path.first, "[1]")
+        }
+    }
+
+    func multisigPart(signedBy signers: [Int: UInt8]) -> SignedTransaction {
+        let subsignatures = members.indices.map { i in
+            MultisigSubsig(publicKey: members[i].publicKey, signature: signers[i].map { Data(repeating: $0, count: 64) } ?? Data())
+        }
+        return SignedTransaction(
+            multisig: MultisigSignature(subsignatures: subsignatures, threshold: 2, version: 1), transaction: payment)
+    }
+
+    func testMergeMultisig() throws {
+        let merged = try SignedTransaction.mergingMultisig([
+            multisigPart(signedBy: [0: 10]), multisigPart(signedBy: [2: 12]), multisigPart(signedBy: [0: 10]),
+        ])
+        XCTAssertEqual(merged, multisigPart(signedBy: [0: 10, 2: 12]))
+        XCTAssertEqual(try merged.multisig.address(), try Address(threshold: 2, publicKeys: members))
+
+        // Two different signatures by the same member.
+        XCTAssertThrowsError(try SignedTransaction.mergingMultisig([multisigPart(signedBy: [0: 10]), multisigPart(signedBy: [0: 11])]))
+        // Different transactions.
+        var other = multisigPart(signedBy: [1: 11])
+        other.transaction.amount = 6
+        XCTAssertThrowsError(try SignedTransaction.mergingMultisig([multisigPart(signedBy: [0: 10]), other]))
+        // Different accounts.
+        other = multisigPart(signedBy: [1: 11])
+        other.multisig.threshold = 3
+        XCTAssertThrowsError(try SignedTransaction.mergingMultisig([multisigPart(signedBy: [0: 10]), other]))
+        // A transaction without a multisig signature, and no transactions.
+        XCTAssertThrowsError(try SignedTransaction.mergingMultisig([multisigPart(signedBy: [0: 10]), SignedTransaction(transaction: payment)]))
+        XCTAssertThrowsError(try SignedTransaction.mergingMultisig([]))
+    }
+}
+
 final class RESTModelTests: XCTestCase {
     func testRequiredAndOptionalFields() throws {
         let json = #"""
@@ -346,18 +413,26 @@ final class ClientTests: XCTestCase {
         // Account information is JSON only: its msgpack form is a different structure.
         XCTAssertEqual(transport.requests.first?.query, [URLQueryItem(name: "exclude", value: "all")])
 
-        _ = try? await client.getLedgerStateDeltaForTransactionGroup(id: "A B/C")
-        XCTAssertEqual(transport.requests.last?.path, "/v2/deltas/txn/group/A%20B%2FC")
+        // Transaction and group IDs are base32 in the path.
+        let id = try SHA512_256Digest("XHZAISYS3IU6RDD65NYCUELPTXSUPODPAGAC7G3W22AD23WONZLA")
+        _ = try? await client.getLedgerStateDeltaForTransactionGroup(id: id)
+        XCTAssertEqual(transport.requests.last?.path, "/v2/deltas/txn/group/XHZAISYS3IU6RDD65NYCUELPTXSUPODPAGAC7G3W22AD23WONZLA")
+        _ = try? await client.pendingTransactionInformation(txid: id)
+        XCTAssertEqual(transport.requests.last?.path, "/v2/transactions/pending/\(id)")
     }
 
     func testIndexerQuery() async throws {
         let transport = StubTransport(HTTPResponse(status: 200, body: Data(#"{"current-round": 5, "transactions": []}"#.utf8)))
         let client = IndexerClient(transport: transport)
-        let response = try await client.searchForTransactions(notePrefix: Data([1, 2]), txType: .pay)
+        let id = try SHA512_256Digest("XHZAISYS3IU6RDD65NYCUELPTXSUPODPAGAC7G3W22AD23WONZLA")
+        let response = try await client.searchForTransactions(notePrefix: Data([1, 2]), txType: .pay, txid: id)
         XCTAssertEqual(response.currentRound, 5)
         XCTAssertEqual(transport.requests.first?.path, "/v2/transactions")
         XCTAssertEqual(transport.requests.first?.query, [
             URLQueryItem(name: "note-prefix", value: "AQI="), URLQueryItem(name: "tx-type", value: "pay"),
+            URLQueryItem(name: "txid", value: id.description),
         ])
+        _ = try? await client.lookupTransaction(txid: id)
+        XCTAssertEqual(transport.requests.last?.path, "/v2/transactions/\(id)")
     }
 }

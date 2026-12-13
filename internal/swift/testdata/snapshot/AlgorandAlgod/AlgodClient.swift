@@ -222,7 +222,7 @@ public struct AlgodClient: Sendable {
     ///
     /// - Parameters:
     ///   - id: A transaction ID, or transaction group ID
-    public func getLedgerStateDeltaForTransactionGroup(id: String) async throws -> Algod.LedgerStateDelta {
+    public func getLedgerStateDeltaForTransactionGroup(id: SHA512_256Digest) async throws -> Algod.LedgerStateDelta {
         var query = QueryItems()
         query.add("format", "msgpack")
         let body = try await APIRequest.send(transport, method: "GET", path: "/v2/deltas/txn/group/\(pathComponent(id))", query: query)
@@ -318,7 +318,7 @@ public struct AlgodClient: Sendable {
     ///   - round: A round number.
     ///   - txid: The transaction ID for which to generate a proof.
     ///   - hashtype: The type of hash function used to create the proof, must be one of: * sha512_256 * sha256
-    public func getTransactionProof(round: UInt64, txid: String, hashtype: Algod.Hashtype? = nil) async throws -> Algod.TransactionProof {
+    public func getTransactionProof(round: UInt64, txid: SHA512_256Digest, hashtype: Algod.Hashtype? = nil) async throws -> Algod.TransactionProof {
         var query = QueryItems()
         query.add("hashtype", hashtype)
         let body = try await APIRequest.send(transport, method: "GET", path: "/v2/blocks/\(pathComponent(round))/transactions/\(pathComponent(txid))/proof", query: query)
@@ -354,7 +354,7 @@ public struct AlgodClient: Sendable {
     ///
     /// - Parameters:
     ///   - txid: A transaction ID
-    public func pendingTransactionInformation(txid: String) async throws -> Algod.PendingTransactionResponse {
+    public func pendingTransactionInformation(txid: SHA512_256Digest) async throws -> Algod.PendingTransactionResponse {
         var query = QueryItems()
         query.add("format", "msgpack")
         let body = try await APIRequest.send(transport, method: "GET", path: "/v2/transactions/pending/\(pathComponent(txid))", query: query)

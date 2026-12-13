@@ -188,7 +188,36 @@ func normalize(doc *Obj, compat Compat) error {
 			}
 		}
 	}
-	return dropIntegerFormats(doc, compat)
+	if err := dropIntegerFormats(doc, compat); err != nil {
+		return err
+	}
+	return addDigestHints(doc, compat)
+}
+
+// addDigestHints sets x-algorand-format Digest on the parameters in Compat.addedDigestHints. A
+// parameter that references a component parameter gets the hint on the component, so every
+// operation that shares it does.
+func addDigestHints(doc *Obj, compat Compat) error {
+	for _, k := range compat.addedDigestHints {
+		parts := strings.Fields(k)
+		var param *Obj
+		if len(parts) == 3 {
+			for _, v := range doc.Obj("paths").Obj(parts[1]).Obj(parts[0]).Arr("parameters") {
+				p, ok := v.(*Obj)
+				if ok && p.Has("$ref") {
+					p, _ = resolvePointer(doc, p.Str("$ref")).(*Obj)
+				}
+				if p != nil && p.Str("name") == parts[2] {
+					param = p
+				}
+			}
+		}
+		if param.Str("type") != "string" || param.Has("x-algorand-format") {
+			return fmt.Errorf("added digest hint %q is not a string parameter without a hint", k)
+		}
+		param.Set("x-algorand-format", "Digest")
+	}
+	return nil
 }
 
 // dropIntegerFormats applies Compat.dropGoTypedIntegerFormats, keptIntegerFormats, and

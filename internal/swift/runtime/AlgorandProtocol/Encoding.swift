@@ -264,6 +264,20 @@ enum MsgpackReader {
         return value
     }
 
+    /// Reads values written one after another, such as concatenated signed transactions.
+    static func readAll(_ data: Data) throws -> [WireValue] {
+        var reader = Reader(bytes: [UInt8](data))
+        var values: [WireValue] = []
+        while reader.pos < reader.bytes.count {
+            do {
+                values.append(try reader.value(depth: 0))
+            } catch let error as WireError {
+                throw error.prefixed("[\(values.count)]")
+            }
+        }
+        return values
+    }
+
     private struct Reader {
         let bytes: [UInt8]
         var pos = 0

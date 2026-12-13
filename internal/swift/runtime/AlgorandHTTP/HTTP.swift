@@ -133,6 +133,8 @@ extension UInt32: QueryValue { public var queryString: String { String(self) } }
 extension UInt64: QueryValue { public var queryString: String { String(self) } }
 extension Double: QueryValue { public var queryString: String { "\(self)" } }
 extension Address: QueryValue { public var queryString: String { description } }
+/// Digests, such as transaction IDs, are base32 in a path or query, as algod parses them.
+extension SHA512_256Digest: QueryValue { public var queryString: String { description } }
 /// Byte arrays are base64 in the query.
 extension Data: QueryValue { public var queryString: String { base64EncodedString() } }
 /// Arrays are comma-separated.
