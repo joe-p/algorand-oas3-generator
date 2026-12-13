@@ -132,21 +132,21 @@ document itself instead of using `spec.API`:
   its own `hasGenesisID` and `hasGenesisHash`. The properties of an inline
   `allOf` part are the struct's own. Two parts that encode the same key are an
   error.
-- **Modules**: the structures fixed by consensus, `Block`, `BlockCertificate`,
-  and `SignedTransaction`, and every schema they reference (such as
+- **Modules**: the structures fixed by consensus, which the spec marks
+  `x-algorand-consensus: true` (`Block`, `BlockCertificate`, and
+  `SignedTransaction`), and every schema they reference (such as
   `Transaction` and `SignedTransactionInBlock`) are top-level types of their
   own module, `AlgorandProtocol`, so that code working with blocks does not
   need the clients. Their encoding can only gain fields, since nodes must keep
   decoding old blocks. `LedgerStateDelta` is a node's own structure, whose
-  encoding can change, so it stays in `Algod`. Each API is a module of its own: `AlgorandAlgod` holds
+  encoding can change, so the spec does not mark it and it stays in `Algod`. Each API is a module of its own: `AlgorandAlgod` holds
   `AlgodClient` and the `Algod` models, and `AlgorandIndexer` holds
   `IndexerClient` and the `Indexer` models. Both depend on `AlgorandProtocol`
   and on `AlgorandHTTP`, the HTTP runtime they share, and re-export both, so
   importing one API module is enough to use it. The API modules are not named
   after their clients because Swift resolves a module-qualified name such as
-  `AlgodClient.Algod` against a type with the module's name. The roots of
-  `AlgorandProtocol` are `protocolRoots` in `internal/swift/model.go`; its
-  types share one set of names with `Algod`, so a name cannot mean different
+  `AlgodClient.Algod` against a type with the module's name. The types of
+  `AlgorandProtocol` share one set of names with `Algod`, so a name cannot mean different
   types in the two modules.
 - **Encodings**: models decode from and encode to both JSON and msgpack.
   Operations that offer msgpack are requested as msgpack, which keeps the bytes
@@ -154,14 +154,14 @@ document itself instead of using `spec.API`:
   are `ByteString`.
 - **Clients**: `AlgodClient` and `IndexerClient` have one `async throws`
   method per operation, over a replaceable `HTTPTransport` (`URLSession` by
-  default). Enums accept values they do not list.
+  default). Enums accept values they do not list. An integer enum, such as
+  `Transaction.onCompletion`, takes its value names from `x-enum-varnames`
+  and their documentation from `x-enum-descriptions`.
 
 The generated modules depend only on Foundation. Their runtime is copied from
 `internal/swift/runtime`, which has a directory per module: JSON and msgpack
-coding, `Address`, `BlockHash`, `SHA512_256Digest`, `ByteString`, and
-`OnCompletion` go into `AlgorandProtocol`, and HTTP into `AlgorandHTTP`.
-`OnCompletion.swift` holds the type of `Transaction.onCompletion`, an integer
-with named values that keeps values it does not list. The runtime covers only
+coding, `Address`, `BlockHash`, `SHA512_256Digest`, and `ByteString` go into
+`AlgorandProtocol`, and HTTP into `AlgorandHTTP`. The runtime covers only
 what the models need to decode and encode exactly. Behaviour that consensus
 defines over the models, such as transaction and group IDs, the bytes each
 kind of signature is made over, restoring the genesis ID and hash of a block's
@@ -182,12 +182,14 @@ differ, `Digest`, a SHA-512/256 digest such as a group ID or genesis hash, which
 becomes `SHA512_256Digest` rather than `Data` (named after CryptoKit's digest
 types, so as not to clash with CryptoKit's `Digest` protocol, which it conforms
 to where CryptoKit exists; on a path or query parameter, such as a transaction
-ID, it is base32), `OnCompletion`, the integer action of an application call, and `x-algorand-key-format`, the Go key type of a map, which msgpack
+ID, it is base32), and `x-algorand-key-format`, the Go key type of a map, which msgpack
 keeps (see go-algorand's `daemon/algod/api/README.md`). A map in a protocol
 structure without a key format fails to generate. For the legacy languages,
 `AlgodCompat` drops the address hints that the legacy spec did not have, as
 go-algorand's `ALGOD_LEGACY_OVERRIDES` does for `algod.oas2.json`; the legacy
-generators ignore the `Digest` and `OnCompletion` hints. The indexer spec has no
+generators ignore the `Digest` and `OnCompletion` hints and the
+`x-algorand-consensus` marker, and never see `OnCompletion`'s enum, since
+`Transaction` is inside a schema they treat as opaque. The indexer spec has no
 `Digest` hints, so `IndexerNoLegacy` adds them to its `txid` parameters
 (`addedDigestHints`). Its `group-id` parameter stays bytes, since indexer takes
 it as base64.

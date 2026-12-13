@@ -407,3 +407,20 @@ extension WireStringEnum {
     public var description: String { rawValue }
     public var queryString: String { rawValue }
 }
+
+/// An integer enum, such as `OnCompletion`, that accepts values it does not list, so that a value
+/// added later, such as by a consensus upgrade, does not break decoding. Its description is the
+/// value's name, or its number for a value it does not list.
+public protocol WireIntegerEnum: RawRepresentable, WireConvertible, QueryValue, Hashable, Sendable,
+    CustomStringConvertible where RawValue: WireInteger {
+    init(rawValue: RawValue)
+}
+
+extension WireIntegerEnum {
+    public init(wire: WireValue, context: WireContext) throws {
+        self.init(rawValue: try RawValue(wire: wire, context: context))
+    }
+    public func wire(context: WireContext) -> WireValue { rawValue.wire(context: context) }
+    public var isWireZero: Bool { rawValue == 0 }
+    public var queryString: String { String(rawValue) }
+}

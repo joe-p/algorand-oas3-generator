@@ -43,7 +43,26 @@ func writeDecl(b *strings.Builder, d decl, indent string) {
 		writeStruct(b, d, indent)
 	case *enumDecl:
 		writeEnum(b, d, indent)
+	case *intEnumDecl:
+		writeIntEnum(b, d, indent)
 	}
+}
+
+func writeIntEnum(b *strings.Builder, d *intEnumDecl, in string) {
+	b.WriteString(docComment(d.doc, in))
+	fmt.Fprintf(b, "%spublic struct %s: WireIntegerEnum {\n", in, d.name)
+	fmt.Fprintf(b, "%s    public var rawValue: %s\n\n", in, d.rawType)
+	fmt.Fprintf(b, "%s    public init(rawValue: %s) {\n%s        self.rawValue = rawValue\n%s    }\n\n", in, d.rawType, in, in)
+	for _, c := range d.cases {
+		b.WriteString(docComment(c.doc, in+"    "))
+		fmt.Fprintf(b, "%s    public static let %s = %s(rawValue: %s)\n", in, enumCaseName(c.name), d.name, c.value)
+	}
+	fmt.Fprintf(b, "\n%s    /// The value's name, such as %s, or its number for a value not listed here.\n", in, swiftString(d.cases[0].name))
+	fmt.Fprintf(b, "%s    public var description: String {\n%s        switch self {\n", in, in)
+	for _, c := range d.cases {
+		fmt.Fprintf(b, "%s        case .%s: return %s\n", in, strings.Trim(enumCaseName(c.name), "`"), swiftString(c.name))
+	}
+	fmt.Fprintf(b, "%s        default: return String(rawValue)\n%s        }\n%s    }\n%s}\n", in, in, in, in)
 }
 
 func writeEnum(b *strings.Builder, d *enumDecl, in string) {

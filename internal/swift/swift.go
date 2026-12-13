@@ -6,7 +6,7 @@
 //     Go's initialisms, so AssetID and asset-id both become assetID.
 //   - Algod's protocol structures (Block, SignedTransaction, LedgerStateDelta, and the schemas
 //     they reference) are generated as full models instead of opaque values, with Algorand's
-//     canonical encoding rules. The structures fixed by consensus (protocolRoots) and the schemas
+//     canonical encoding rules. The structures fixed by consensus (x-algorand-consensus) and the schemas
 //     they reference form their own module, AlgorandProtocol, with the runtime that encodes them.
 //   - A schema composed with allOf, which describes a Go struct that embeds others, has a member
 //     for each referenced schema, encoded in the struct's own map.

@@ -19,7 +19,7 @@ public struct Transaction: Hashable, Sendable, WireConvertible {
     public var amount: UInt64 = 0
     /// Application call arguments.
     public var applicationArgs: [Data] = []
-    /// OnCompletion action (0=NoOp, 1=OptIn, 2=CloseOut, 3=ClearState, 4=UpdateApplication, 5=DeleteApplication).
+    /// What the application call does besides running the approval program.
     public var onCompletion: OnCompletion = .noOp
     /// Approval program bytecode.
     public var approvalProgram: Data = Data()

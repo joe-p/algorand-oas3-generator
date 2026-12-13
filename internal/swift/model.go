@@ -1,8 +1,10 @@
 package swift
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/joe-p/algorand-oas3-generator/internal/spec"
@@ -50,10 +52,27 @@ type enumDecl struct {
 	values []string
 }
 
+// intEnumDecl is a generated open integer enum, from an integer schema with enum and
+// x-enum-varnames, such as OnCompletion.
+type intEnumDecl struct {
+	name    string
+	doc     string
+	rawType string // the Swift integer type, such as "UInt64"
+	cases   []intEnumCase
+}
+
+// intEnumCase is a named value of an intEnumDecl.
+type intEnumCase struct {
+	name  string // the name in x-enum-varnames, such as "NoOp"
+	value string // the value, such as "0"
+	doc   string // from x-enum-descriptions
+}
+
 type decl interface{ declName() string }
 
-func (d *structDecl) declName() string { return d.name }
-func (d *enumDecl) declName() string   { return d.name }
+func (d *structDecl) declName() string  { return d.name }
+func (d *enumDecl) declName() string    { return d.name }
+func (d *intEnumDecl) declName() string { return d.name }
 
 // param is a parameter of an operation.
 type param struct {
@@ -109,18 +128,26 @@ type api struct {
 	authHeader string
 	doc        string
 	decls      map[string]decl
-	// protocol holds the top-level declarations of the AlgorandProtocol module: the protocol
-	// schemas in protocolRoots and everything they reference. They are declared at the module's
+	// protocol holds the top-level declarations of the AlgorandProtocol module: the schemas
+	// marked x-algorand-consensus and everything they reference. They are declared at the module's
 	// top level rather than in the API's namespace.
 	protocol map[string]decl
 	ops      []operation
 }
 
-// protocolRoots are, per API, the component schemas that the AlgorandProtocol module declares,
-// together with every schema they reference. They are the structures fixed by consensus, whose
-// encoding can only gain fields; LedgerStateDelta, a node's own structure, stays in Algod.
-var protocolRoots = map[string][]string{
-	"algod": {"Block", "BlockCertificate", "SignedTransaction"},
+// protocolRoots returns the component schemas marked x-algorand-consensus: the structures fixed by
+// consensus, whose encoding can only gain fields. The AlgorandProtocol module declares them and
+// every schema they reference. A node's own structures, such as LedgerStateDelta, are not marked
+// and stay in the API's namespace.
+func protocolRoots(root *spec.Obj) []string {
+	schemas := root.Obj("components").Obj("schemas")
+	var names []string
+	for _, name := range schemas.Keys {
+		if schemas.Obj(name).Get("x-algorand-consensus") == true {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // builder builds an api from a normalized document. Models are generated only for the schemas
@@ -184,15 +211,18 @@ func buildAPI(root *spec.Obj, compat spec.Compat) (*api, error) {
 	// The protocol schemas are declared first, so that an enum they share with the API's own
 	// models is declared in the AlgorandProtocol module, where both can use it.
 	schemas := root.Obj("components").Obj("schemas")
-	for _, name := range protocolRoots[compat.Name] {
-		if !schemas.Has(name) {
-			return nil, fmt.Errorf("protocol schema %s is not in the spec", name)
+	roots := protocolRoots(root)
+	for _, name := range roots {
+		if !schemas.Obj(name).Has("x-algorand-format") {
+			// The legacy SDKs keep these structures opaque through the hint; without it they
+			// would generate the whole structure as a model.
+			return nil, fmt.Errorf("schema %s is marked x-algorand-consensus but has no x-algorand-format", name)
 		}
 		for n := range referencedSchemas(root, name) {
 			b.protocol[n] = true
 		}
 	}
-	for _, name := range protocolRoots[compat.Name] {
+	for _, name := range roots {
 		if err := b.schemaModel(name, schemas.Obj(name)); err != nil {
 			return nil, err
 		}
@@ -396,6 +426,12 @@ func (b *builder) resolve(s *spec.Obj, st site) (typ, zero string, err error) {
 				return "", "", err
 			}
 			return b.typeRef(name, st), ".init()", nil
+		case target.Has("enum") && target.Str("type") == "integer":
+			declared, zero, err := b.intEnum(name, target, b.protocol[name])
+			if err != nil {
+				return "", "", err
+			}
+			return b.typeRef(declared, st), zero, nil
 		case target.Has("enum"):
 			declared, err := b.enum(name, "", target, b.protocol[name])
 			if err != nil {
@@ -408,6 +444,13 @@ func (b *builder) resolve(s *spec.Obj, st site) (typ, zero string, err error) {
 		}
 	}
 
+	if s.Has("enum") && s.Str("type") == "integer" {
+		declared, zero, err := b.intEnum(st.nestedName, s, st.protocol)
+		if err != nil {
+			return "", "", err
+		}
+		return b.typeRef(declared, st), zero, nil
+	}
 	if s.Has("enum") {
 		if t := s.Str("type"); t != "string" && t != "" {
 			return "", "", fmt.Errorf("enum of type %s is not supported", t)
@@ -425,11 +468,6 @@ func (b *builder) resolve(s *spec.Obj, st site) (typ, zero string, err error) {
 
 	switch t := s.Str("type"); t {
 	case "integer":
-		if s.Str("x-algorand-format") == "OnCompletion" {
-			// Not a reserved name: the indexer's string enum of the same name is Indexer.OnCompletion,
-			// and indexer models never use this one.
-			return "OnCompletion", ".noOp", nil
-		}
 		typ, err := integerType(s)
 		return typ, "0", err
 	case "number":
@@ -781,6 +819,63 @@ func (b *builder) enum(name, fallback string, s *spec.Obj, protocol bool) (strin
 	return d.name, err
 }
 
+// intEnum declares a top-level integer enum, in the AlgorandProtocol module if protocol is true,
+// and returns its name and zero value. x-enum-varnames names its values and x-enum-descriptions
+// documents them. Enums with the same name and values are one declaration.
+func (b *builder) intEnum(name string, s *spec.Obj, protocol bool) (string, string, error) {
+	raw, err := integerType(s)
+	if err != nil {
+		return "", "", err
+	}
+	values, names, docs := s.Arr("enum"), s.Arr("x-enum-varnames"), s.Arr("x-enum-descriptions")
+	if len(names) != len(values) {
+		return "", "", fmt.Errorf("integer enum needs a name in x-enum-varnames for each of its %d values", len(values))
+	}
+	if len(docs) != 0 && len(docs) != len(values) {
+		return "", "", fmt.Errorf("x-enum-descriptions has %d entries for %d values", len(docs), len(values))
+	}
+	d := &intEnumDecl{name: name, doc: s.Str("description"), rawType: raw}
+	zero := ".init(rawValue: 0)"
+	seenCase, seenValue := map[string]string{}, map[string]bool{}
+	var parts []string
+	for i, v := range values {
+		// The spec is decoded with json.Number, so integers keep their exact text.
+		n, ok := v.(json.Number)
+		if !ok {
+			return "", "", fmt.Errorf("integer enum value %v is not an integer", v)
+		}
+		if _, err := strconv.ParseUint(n.String(), 10, 64); err != nil {
+			if _, err := strconv.ParseInt(n.String(), 10, 64); err != nil {
+				return "", "", fmt.Errorf("integer enum value %v is not an integer", v)
+			}
+		}
+		value := n.String()
+		caseName, ok := names[i].(string)
+		if !ok || caseName == "" {
+			return "", "", fmt.Errorf("x-enum-varnames entry %v is not a name", names[i])
+		}
+		c := enumCaseName(caseName)
+		if prev, ok := seenCase[c]; ok {
+			return "", "", fmt.Errorf("enum names %q and %q would both be named %s", prev, caseName, c)
+		}
+		if seenValue[value] {
+			return "", "", fmt.Errorf("enum value %s is listed twice", value)
+		}
+		seenCase[c], seenValue[value] = caseName, true
+		ec := intEnumCase{name: caseName, value: value}
+		if len(docs) != 0 {
+			ec.doc = fmt.Sprint(docs[i])
+		}
+		d.cases = append(d.cases, ec)
+		parts = append(parts, value+"="+caseName)
+		if value == "0" {
+			zero = "." + c
+		}
+	}
+	_, err = b.addDecl(d, "enum ("+strings.Join(parts, ", ")+")", protocol)
+	return name, zero, err
+}
+
 // operation builds the client method of an operation.
 func (b *builder) operation(path, method string, item, op *spec.Obj) (operation, error) {
 	opID := op.Str("operationId")
@@ -1021,7 +1116,7 @@ var reservedNames = map[string]bool{
 	"UInt8": true, "UInt16": true, "UInt32": true, "UInt64": true, "Double": true, "Array": true,
 	"Dictionary": true, "Optional": true, "Error": true, "URL": true, "URLSession": true,
 	"Address": true, "BlockHash": true, "SHA512_256Digest": true, "TransactionID": true, "ByteString": true, "WireValue": true, "WireContext": true, "WireObject": true,
-	"WireObjectBuilder": true, "WireError": true, "WireStringEnum": true, "WireConvertible": true,
+	"WireObjectBuilder": true, "WireError": true, "WireStringEnum": true, "WireIntegerEnum": true, "WireConvertible": true,
 	"QueryItems": true, "APIRequest": true, "APIError": true, "HTTPTransport": true,
 	ProtocolModule: true, HTTPModule: true, "AlgorandAlgod": true, "AlgorandIndexer": true,
 }

@@ -2,10 +2,8 @@
 
 import Foundation
 
-/// What an application call does besides running the approval program, as `Transaction.onCompletion`:
-/// an integer on the wire. Values not listed here are kept as they are, so that a value added by a
-/// later consensus version does not fail to decode.
-public struct OnCompletion: RawRepresentable, Hashable, Sendable, WireConvertible, CustomStringConvertible {
+/// What the application call does besides running the approval program.
+public struct OnCompletion: WireIntegerEnum {
     public var rawValue: UInt64
 
     public init(rawValue: UInt64) {
@@ -37,12 +35,4 @@ public struct OnCompletion: RawRepresentable, Hashable, Sendable, WireConvertibl
         default: return String(rawValue)
         }
     }
-
-    public init(wire: WireValue, context: WireContext) throws {
-        rawValue = try UInt64(wire: wire, context: context)
-    }
-
-    public func wire(context: WireContext) -> WireValue { rawValue.wire(context: context) }
-
-    public var isWireZero: Bool { rawValue == 0 }
 }
