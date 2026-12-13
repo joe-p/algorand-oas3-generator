@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 
 @testable import AlgorandClient
+@testable import AlgorandProtocol
 
 // These tests run against the module generated from the specs in sources/; see
 // TestSwiftBuild in swift_test.go.
@@ -56,7 +57,7 @@ final class CanonicalModelTests: XCTestCase {
     }
 
     func testPaymentEncoding() throws {
-        let txn = Algod.Transaction(
+        let txn = Transaction(
             amount: 5, fee: 1000, firstValid: 1, lastValid: 2, receiver: receiver, sender: sender, type: .pay)
         var expected: [UInt8] = [0x87]
         func key(_ s: String) { expected += [0xa0 | UInt8(s.utf8.count)] + Array(s.utf8) }
@@ -79,11 +80,11 @@ final class CanonicalModelTests: XCTestCase {
     }
 
     func testAbsentFieldsDecodeAsZero() throws {
-        let txn = try Algod.Transaction(data: Data(#"{"type":"pay"}"#.utf8), format: .json)
+        let txn = try Transaction(data: Data(#"{"type":"pay"}"#.utf8), format: .json)
         XCTAssertEqual(txn.amount, 0)
         XCTAssertEqual(txn.sender, .zero)
         XCTAssertEqual(txn.type, .pay)
-        XCTAssertEqual(try Algod.Transaction(data: Data(#"{"type":"future"}"#.utf8), format: .json).type.rawValue, "future")
+        XCTAssertEqual(try Transaction(data: Data(#"{"type":"future"}"#.utf8), format: .json).type.rawValue, "future")
     }
 
     func testRawBytesAndMapKeys() throws {
@@ -100,7 +101,7 @@ final class CanonicalModelTests: XCTestCase {
             WireEntry(key: .string("lg"), value: .array([.binaryString(Data([0xfd]))])),
         ])
         let data = delta.msgpack()
-        let decoded = try Algod.TxnEvalDelta(data: data, format: .msgpack)
+        let decoded = try TxnEvalDelta(data: data, format: .msgpack)
         let value = try XCTUnwrap(decoded.localDeltas[3]?[ByteString(Data([0xff]))])
         XCTAssertEqual(value.action, 1)
         XCTAssertEqual(value.bytes.bytes, Data([0xfe]))
@@ -108,7 +109,7 @@ final class CanonicalModelTests: XCTestCase {
         XCTAssertEqual(decoded.encoded(.msgpack), data)
 
         // JSON has decimal-string integer keys, and plain strings.
-        let fromJSON = try Algod.TxnEvalDelta(
+        let fromJSON = try TxnEvalDelta(
             data: Data(#"{"ld":{"3":{"k":{"at":2,"ui":7}}},"lg":["hi"]}"#.utf8), format: .json)
         XCTAssertEqual(fromJSON.localDeltas[3]?["k"]?.uint, 7)
         XCTAssertEqual(fromJSON.logs, ["hi"])
@@ -151,7 +152,7 @@ final class StubTransport: HTTPTransport, @unchecked Sendable {
 
 final class ClientTests: XCTestCase {
     func testMsgpackOperation() async throws {
-        let block = Algod.Block(genesisID: "testnet-v1.0", round: 42)
+        let block = Block(genesisID: "testnet-v1.0", round: 42)
         let body = WireValue.map([
             WireEntry(key: .string("block"), value: block.wire(context: WireContext(format: .msgpack))),
         ]).msgpack()

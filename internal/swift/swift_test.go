@@ -49,7 +49,7 @@ func TestSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	for rel := range files {
-		if strings.HasPrefix(rel, "Runtime/") {
+		if strings.Contains(rel, "/Runtime/") {
 			delete(files, rel)
 		}
 	}
@@ -69,13 +69,16 @@ func TestSwiftBuild(t *testing.T) {
 	if err := Generate(dir, algod, indexer); err != nil {
 		t.Fatal(err)
 	}
-	manifest := strings.Replace(packageManifest, `        .target(name: "`+Module+`"),`,
-		`        .target(name: "`+Module+`"),
-        .testTarget(name: "`+Module+`Tests", dependencies: ["`+Module+`"]),`, 1)
+	target := `        .target(name: "` + ClientModule + `", dependencies: ["` + ProtocolModule + `"]),`
+	manifest := strings.Replace(packageManifest, target, target+`
+        .testTarget(name: "`+ClientModule+`Tests", dependencies: ["`+ClientModule+`", "`+ProtocolModule+`"]),`, 1)
+	if manifest == packageManifest {
+		t.Fatal("the test target was not added to the package manifest")
+	}
 	if err := os.WriteFile(filepath.Join(dir, "Package.swift"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tests := filepath.Join(dir, "Tests", Module+"Tests")
+	tests := filepath.Join(dir, "Tests", ClientModule+"Tests")
 	if err := os.MkdirAll(tests, 0o755); err != nil {
 		t.Fatal(err)
 	}

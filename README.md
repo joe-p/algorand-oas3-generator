@@ -23,7 +23,7 @@ What each language generates:
 | `java` | java-algorand-sdk | `src/main/java/com/algorand/algosdk/v2/client`: `model` (including the merged `Enums.java`), `algod`, `indexer`, and `common/AlgodClient.java` and `common/IndexerClient.java` |
 | `typescript` | js-algorand-sdk | `src/client/v2/{algod,indexer}/models/types.ts` (the clients are hand-written) |
 | `python` | py-algorand-sdk | `algosdk/v2client/models`: one module per model and `__init__.py` (the clients and `simulate_request.py` are hand-written) |
-| `swift` | a Swift package | `Sources/AlgorandClient`: `Runtime`, and `Algod` and `Indexer`, each with its client and `Models` (see "Swift" below) |
+| `swift` | a Swift package | `Sources/AlgorandProtocol`: `Runtime` and `Models` (`Block` and the models it uses); `Sources/AlgorandClient`: `Runtime`, and `Algod` and `Indexer`, each with its client and `Models` (see "Swift" below) |
 
 Both `-algod` and `-indexer` are required. The two APIs share model files (see
 "Algod and indexer models" below), so generating from one spec alone would
@@ -125,6 +125,13 @@ document itself instead of using `spec.API`:
   models rather than opaque values. They follow Algorand's canonical encoding:
   an absent field holds its zero value, zero values are omitted when encoding,
   and in msgpack addresses are 32 raw bytes.
+- **Modules**: `Block` and every schema it references (such as `Transaction`
+  and `SignedTransactionInBlock`) are top-level types of their own module,
+  `AlgorandProtocol`, so that code working with blocks does not need the
+  clients. The other models and the clients are in `AlgorandClient`, which
+  depends on `AlgorandProtocol` and re-exports it. The roots of that module are
+  `protocolRoots` in `internal/swift/model.go`; its types share one set of
+  names with `Algod`, so a name cannot mean different types in the two modules.
 - **Encodings**: models decode from and encode to both JSON and msgpack.
   Operations that offer msgpack are requested as msgpack, which keeps the bytes
   that JSON loses (`x-algorand-lossy-json`). Go strings that may hold raw bytes
@@ -133,11 +140,15 @@ document itself instead of using `spec.API`:
   method per operation, over a replaceable `HTTPTransport` (`URLSession` by
   default). Enums accept values they do not list.
 
-The generated module depends only on Foundation. Its runtime (JSON and msgpack
-coding, `Address`, `BlockHash`, and HTTP) is copied from
-`internal/swift/runtime`. The generator replaces `Runtime`, `Algod`, and
-`Indexer` under `Sources/AlgorandClient`, and writes a `Package.swift` if the
-SDK directory has none.
+The generated modules depend only on Foundation. Their runtime is copied from
+`internal/swift/runtime`, which has a directory per module: JSON and msgpack
+coding, `Address`, and `BlockHash` go into `AlgorandProtocol`, and HTTP into
+`AlgorandClient`. The generator replaces `Runtime` and `Models` under
+`Sources/AlgorandProtocol` and `Runtime`, `Algod`, and `Indexer` under
+`Sources/AlgorandClient`, and writes a `Package.swift`, with a library product
+for each module, if the SDK directory has none. An existing `Package.swift` is
+left alone, so one written before `AlgorandProtocol` existed needs its target
+added by hand.
 
 The spec's encoding hints describe what its JSON types cannot:
 `x-algorand-format: Address` and `BlockHash`, whose msgpack and JSON forms
@@ -161,7 +172,7 @@ tagged `private` or `experimental`. Schemas used only inside an
 | `internal/java` | Java emitter, ported from the Java generator's `JavaGenerator` |
 | `internal/typescript` | TypeScript emitter and type overrides, ported from `typescript_templates` |
 | `internal/python` | Python emitter in the style of the SDK's openapi-generator models |
-| `internal/swift` | Swift emitter: the document walk (`model.go`), source output (`emit.go`), naming (`names.go`), and the Swift runtime (`runtime`) |
+| `internal/swift` | Swift emitter: the document walk (`model.go`), source output (`emit.go`), naming (`names.go`), and the Swift runtime of each module (`runtime`) |
 | `internal/snapshot` | Helpers for the snapshot tests |
 
 Each language package exports one function, `Generate`. The legacy languages

@@ -6,12 +6,15 @@
 //     Go's initialisms, so AssetID and asset-id both become assetID.
 //   - Algod's protocol structures (Block, SignedTransaction, LedgerStateDelta, and the schemas
 //     they reference) are generated as full models instead of opaque values, with Algorand's
-//     canonical encoding rules.
+//     canonical encoding rules. Block and the schemas it references form their own module,
+//     AlgorandProtocol, with the runtime that encodes them; the clients and the other models
+//     are in AlgorandClient, which depends on it.
 //   - Operations that offer msgpack are requested as msgpack, which keeps the bytes that JSON
 //     loses (x-algorand-lossy-json).
 //
-// The generated code depends only on Foundation; its runtime support (JSON and msgpack coding,
-// addresses, and HTTP) is copied from the runtime directory.
+// The generated code depends only on Foundation; its runtime support is copied from the runtime
+// directory: JSON and msgpack coding and addresses into AlgorandProtocol, and HTTP into
+// AlgorandClient.
 package swift
 
 import (
@@ -24,15 +27,29 @@ import (
 	"github.com/joe-p/algorand-oas3-generator/internal/spec"
 )
 
-// Module is the name of the generated Swift module.
-const Module = "AlgorandClient"
+// The generated package has two modules. ProtocolModule holds the protocol structures, Block
+// and every schema it references, and the runtime that encodes them; ClientModule holds the
+// algod and indexer clients and models, and depends on ProtocolModule.
+const (
+	ProtocolModule = "AlgorandProtocol"
+	ClientModule   = "AlgorandClient"
+)
 
-//go:embed runtime/*.swift
+//go:embed runtime
 var runtimeFS embed.FS
 
-// Generate generates the Swift module in sdkDir/Sources/AlgorandClient from the algod and
-// indexer specs. It replaces the module's Runtime, Algod, and Indexer directories, and writes a
-// Package.swift if sdkDir has none.
+// generatedDirs are the directories under Sources that Generate replaces.
+var generatedDirs = []string{
+	ProtocolModule + "/Runtime",
+	ProtocolModule + "/Models",
+	ClientModule + "/Runtime",
+	ClientModule + "/Algod",
+	ClientModule + "/Indexer",
+}
+
+// Generate generates the AlgorandProtocol and AlgorandClient modules in sdkDir/Sources from the
+// algod and indexer specs. It replaces the modules' generated directories (generatedDirs), and
+// writes a Package.swift if sdkDir has none.
 func Generate(sdkDir, algodSpec, indexerSpec string) error {
 	// Parse every spec before touching the output directory.
 	files, err := generateSpecs(algodSpec, indexerSpec)
@@ -40,14 +57,14 @@ func Generate(sdkDir, algodSpec, indexerSpec string) error {
 		return err
 	}
 
-	moduleDir := filepath.Join(sdkDir, "Sources", Module)
-	for _, dir := range []string{"Runtime", "Algod", "Indexer"} {
-		if err := os.RemoveAll(filepath.Join(moduleDir, dir)); err != nil {
+	sources := filepath.Join(sdkDir, "Sources")
+	for _, dir := range generatedDirs {
+		if err := os.RemoveAll(filepath.Join(sources, filepath.FromSlash(dir))); err != nil {
 			return err
 		}
 	}
 	for rel, src := range files {
-		path := filepath.Join(moduleDir, filepath.FromSlash(rel))
+		path := filepath.Join(sources, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
@@ -63,7 +80,7 @@ func Generate(sdkDir, algodSpec, indexerSpec string) error {
 }
 
 // generateSpecs parses the algod and indexer specs and returns the generated files, keyed by
-// their paths relative to the module's source directory.
+// their paths relative to the package's Sources directory.
 func generateSpecs(algodSpec, indexerSpec string) (map[string]string, error) {
 	var apis []*api
 	for _, in := range []struct {
@@ -88,44 +105,59 @@ const packageManifest = `// swift-tools-version:5.9
 import PackageDescription
 
 let package = Package(
-    name: "` + Module + `",
+    name: "` + ClientModule + `",
     platforms: [.macOS(.v12), .iOS(.v15), .tvOS(.v15), .watchOS(.v8)],
     products: [
-        .library(name: "` + Module + `", targets: ["` + Module + `"]),
+        .library(name: "` + ProtocolModule + `", targets: ["` + ProtocolModule + `"]),
+        .library(name: "` + ClientModule + `", targets: ["` + ClientModule + `"]),
     ],
     targets: [
-        .target(name: "` + Module + `"),
+        .target(name: "` + ProtocolModule + `"),
+        .target(name: "` + ClientModule + `", dependencies: ["` + ProtocolModule + `"]),
     ]
 )
 `
 
-// generateFiles returns the module's files by slash-separated path relative to the module
-// directory.
+// generateFiles returns the package's files by slash-separated path relative to its Sources
+// directory. The runtime directory holds each module's runtime files under the module's name.
 func generateFiles(apis []*api) (map[string]string, error) {
 	files := map[string]string{}
-	entries, err := runtimeFS.ReadDir("runtime")
-	if err != nil {
-		return nil, err
-	}
-	for _, e := range entries {
-		data, err := runtimeFS.ReadFile("runtime/" + e.Name())
+	for _, module := range []string{ProtocolModule, ClientModule} {
+		entries, err := runtimeFS.ReadDir("runtime/" + module)
 		if err != nil {
 			return nil, err
 		}
-		files["Runtime/"+e.Name()] = string(data)
+		for _, e := range entries {
+			data, err := runtimeFS.ReadFile("runtime/" + module + "/" + e.Name())
+			if err != nil {
+				return nil, err
+			}
+			files[module+"/Runtime/"+e.Name()] = string(data)
+		}
 	}
 	for _, a := range apis {
-		dir := a.namespace
-		files[dir+"/"+a.client+".swift"] = clientFile(a)
-		names := make([]string, 0, len(a.decls))
-		for n := range a.decls {
-			names = append(names, n)
+		for _, n := range sortedNames(a.protocol) {
+			path := ProtocolModule + "/Models/" + n + ".swift"
+			if _, ok := files[path]; ok {
+				return nil, fmt.Errorf("two APIs declare %s.%s", ProtocolModule, n)
+			}
+			files[path] = protocolModelFile(a.protocol[n])
 		}
-		sort.Strings(names)
-		for _, n := range names {
+		dir := ClientModule + "/" + a.namespace
+		files[dir+"/"+a.client+".swift"] = clientFile(a)
+		for _, n := range sortedNames(a.decls) {
 			// SwiftPM needs file names that are unique within the module.
 			files[dir+"/Models/"+a.namespace+"."+n+".swift"] = modelFile(a, a.decls[n])
 		}
 	}
 	return files, nil
+}
+
+func sortedNames(decls map[string]decl) []string {
+	names := make([]string, 0, len(decls))
+	for n := range decls {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
 }

@@ -106,7 +106,17 @@ type api struct {
 	authHeader string
 	doc        string
 	decls      map[string]decl
-	ops        []operation
+	// protocol holds the top-level declarations of the AlgorandProtocol module: the protocol
+	// schemas in protocolRoots and everything they reference. They are declared at the module's
+	// top level rather than in the API's namespace.
+	protocol map[string]decl
+	ops      []operation
+}
+
+// protocolRoots are, per API, the component schemas that the AlgorandProtocol module declares,
+// together with every schema they reference.
+var protocolRoots = map[string][]string{
+	"algod": {"Block"},
 }
 
 // builder builds an api from a normalized document. Models are generated only for the schemas
@@ -120,6 +130,8 @@ type builder struct {
 	// canonical holds the component schemas encoded with Algorand's canonical msgpack encoding:
 	// those with x-algorand-format and everything they reference.
 	canonical map[string]bool
+	// protocol holds the component schemas declared in the AlgorandProtocol module.
+	protocol map[string]bool
 }
 
 // site describes where a type is used, which decides the names of inline types and the types of
@@ -138,6 +150,9 @@ type site struct {
 	// prefix qualifies references to top-level declarations, such as "Algod." in a client.
 	prefix    string
 	canonical bool
+	// protocol is true inside a struct of the AlgorandProtocol module, whose inline enums are
+	// declared in that module.
+	protocol bool
 	// inArray is true for the items of an array; an inline object there is named "...Item".
 	inArray bool
 	// lossy is true for the items of an array with x-algorand-lossy-json, whose strings hold
@@ -156,9 +171,27 @@ func buildAPI(root *spec.Obj, compat spec.Compat) (*api, error) {
 			authHeader: compat.AuthHeader,
 			doc:        root.Obj("info").Str("description"),
 			decls:      map[string]decl{},
+			protocol:   map[string]decl{},
 		},
 		sources:   map[string]string{},
 		canonical: canonicalSchemas(root),
+		protocol:  map[string]bool{},
+	}
+	// The protocol schemas are declared first, so that an enum they share with the API's own
+	// models is declared in the AlgorandProtocol module, where both can use it.
+	schemas := root.Obj("components").Obj("schemas")
+	for _, name := range protocolRoots[compat.Name] {
+		if !schemas.Has(name) {
+			return nil, fmt.Errorf("protocol schema %s is not in the spec", name)
+		}
+		for n := range referencedSchemas(root, name) {
+			b.protocol[n] = true
+		}
+	}
+	for _, name := range protocolRoots[compat.Name] {
+		if err := b.schemaModel(name, schemas.Obj(name)); err != nil {
+			return nil, err
+		}
 	}
 	paths := root.Obj("paths")
 	for _, path := range paths.Keys {
@@ -202,6 +235,18 @@ func hasIgnoredTag(o *spec.Obj) bool {
 // canonicalSchemas returns the component schemas with x-algorand-format and the schemas they
 // reference, transitively.
 func canonicalSchemas(root *spec.Obj) map[string]bool {
+	var names []string
+	for _, name := range root.Obj("components").Obj("schemas").Keys {
+		if root.Obj("components").Obj("schemas").Obj(name).Has("x-algorand-format") {
+			names = append(names, name)
+		}
+	}
+	return referencedSchemas(root, names...)
+}
+
+// referencedSchemas returns the named component schemas and the schemas they reference,
+// transitively.
+func referencedSchemas(root *spec.Obj, names ...string) map[string]bool {
 	schemas := root.Obj("components").Obj("schemas")
 	out := map[string]bool{}
 	var visit func(name string)
@@ -228,27 +273,47 @@ func canonicalSchemas(root *spec.Obj) map[string]bool {
 		out[name] = true
 		walk(schemas.Obj(name))
 	}
-	for _, name := range schemas.Keys {
-		if schemas.Obj(name).Has("x-algorand-format") {
-			visit(name)
-		}
+	for _, name := range names {
+		visit(name)
 	}
 	return out
 }
 
-// addDecl adds a top-level declaration built from source. Adding the same source again returns
-// the existing declaration.
-func (b *builder) addDecl(d decl, source string) (decl, error) {
+// addDecl adds a top-level declaration built from source, to the AlgorandProtocol module if
+// protocol is true and to the API's namespace otherwise. The two share one set of names, so that
+// an unqualified reference to a protocol type cannot resolve to a namespace member. Adding the
+// same source again returns the existing declaration.
+func (b *builder) addDecl(d decl, source string, protocol bool) (decl, error) {
 	name := d.declName()
 	if prev, ok := b.sources[name]; ok {
 		if prev != source {
-			return nil, fmt.Errorf("%s and %s would both generate %s.%s", prev, source, b.api.namespace, name)
+			return nil, fmt.Errorf("%s and %s would both generate %s", prev, source, name)
+		}
+		if existing, ok := b.api.protocol[name]; ok {
+			return existing, nil
+		}
+		if protocol {
+			// Protocol schemas are declared first, so this is a bug in the builder.
+			return nil, fmt.Errorf("%s is needed by the protocol models but is declared in %s", name, b.api.namespace)
 		}
 		return b.api.decls[name], nil
 	}
 	b.sources[name] = source
-	b.api.decls[name] = d
+	if protocol {
+		b.api.protocol[name] = d
+	} else {
+		b.api.decls[name] = d
+	}
 	return d, nil
+}
+
+// typeRef returns the reference at st to a top-level declaration: unqualified for one in the
+// AlgorandProtocol module, and with st's prefix for one in the API's namespace.
+func (b *builder) typeRef(name string, st site) string {
+	if _, ok := b.api.protocol[name]; ok {
+		return name
+	}
+	return st.prefix + name
 }
 
 // checkSupported rejects schema constructs that the generated types cannot represent.
@@ -310,13 +375,13 @@ func (b *builder) resolve(s *spec.Obj, st site) (typ, zero string, err error) {
 			if err := b.schemaModel(name, target); err != nil {
 				return "", "", err
 			}
-			return st.prefix + name, ".init()", nil
+			return b.typeRef(name, st), ".init()", nil
 		case target.Has("enum"):
-			declared, err := b.enum(name, "", target)
+			declared, err := b.enum(name, "", target, b.protocol[name])
 			if err != nil {
 				return "", "", err
 			}
-			return st.prefix + declared, `.init(rawValue: "")`, nil
+			return b.typeRef(declared, st), `.init(rawValue: "")`, nil
 		default:
 			// An alias, such as a named array, is used inline.
 			return b.resolve(target, st)
@@ -331,11 +396,11 @@ func (b *builder) resolve(s *spec.Obj, st site) (typ, zero string, err error) {
 		if fallback == "" && st.owner != nil {
 			fallback = st.owner.name + st.nestedName
 		}
-		declared, err := b.enum(st.nestedName, fallback, s)
+		declared, err := b.enum(st.nestedName, fallback, s, st.protocol)
 		if err != nil {
 			return "", "", err
 		}
-		return st.prefix + declared, `.init(rawValue: "")`, nil
+		return b.typeRef(declared, st), `.init(rawValue: "")`, nil
 	}
 
 	switch t := s.Str("type"); t {
@@ -381,7 +446,7 @@ func (b *builder) resolve(s *spec.Obj, st site) (typ, zero string, err error) {
 			if !validTypeName(name) && st.owner != nil {
 				name = st.owner.name + name
 			}
-			d, err := b.structDecl(name, s, s.Str("description"), st.canonical, st.path)
+			d, err := b.structDecl(name, s, s.Str("description"), st.canonical, st.protocol, st.path)
 			if err != nil {
 				return "", "", err
 			}
@@ -389,10 +454,10 @@ func (b *builder) resolve(s *spec.Obj, st site) (typ, zero string, err error) {
 				st.owner.nested = append(st.owner.nested, d)
 				return name, ".init()", nil
 			}
-			if _, err := b.addDecl(d, "property "+st.path); err != nil {
+			if _, err := b.addDecl(d, "property "+st.path, st.protocol); err != nil {
 				return "", "", err
 			}
-			return st.prefix + name, ".init()", nil
+			return b.typeRef(name, st), ".init()", nil
 		case hasMapValue(s):
 			key, err := mapKeyType(s, st.canonical)
 			if err != nil {
@@ -472,10 +537,10 @@ func (b *builder) schemaModel(name string, s *spec.Obj) error {
 	}
 	// Reserve the name before building, so that a recursive reference finds it.
 	d := &structDecl{name: name}
-	if _, err := b.addDecl(d, source); err != nil {
+	if _, err := b.addDecl(d, source, b.protocol[name]); err != nil {
 		return err
 	}
-	built, err := b.structDecl(name, s, s.Str("description"), b.canonical[name], name)
+	built, err := b.structDecl(name, s, s.Str("description"), b.canonical[name], b.protocol[name], name)
 	if err != nil {
 		return fmt.Errorf("schema %s: %w", name, err)
 	}
@@ -483,8 +548,9 @@ func (b *builder) schemaModel(name string, s *spec.Obj) error {
 	return nil
 }
 
-// structDecl builds the struct of an object schema. path names it for map key lookups.
-func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical bool, path string) (*structDecl, error) {
+// structDecl builds the struct of an object schema. protocol is true for a struct in the
+// AlgorandProtocol module. path names it in errors.
+func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical, protocol bool, path string) (*structDecl, error) {
 	d := &structDecl{name: name, doc: doc, canonical: canonical}
 	required := map[string]bool{}
 	for _, r := range s.Arr("required") {
@@ -513,6 +579,7 @@ func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical boo
 			path:       propPath,
 			nestedName: upperCamel(goName),
 			canonical:  canonical,
+			protocol:   protocol,
 		}
 		typ, zero, err := b.resolve(p, st)
 		if err != nil {
@@ -547,10 +614,11 @@ func propertyDoc(p *spec.Obj, root *spec.Obj) string {
 	return ""
 }
 
-// enum declares a top-level enum and returns its name. Enums with the same name and values,
-// such as a property's and a parameter's, are one declaration. An enum whose name is taken by a
-// different one is named fallback instead, if fallback is not empty.
-func (b *builder) enum(name, fallback string, s *spec.Obj) (string, error) {
+// enum declares a top-level enum, in the AlgorandProtocol module if protocol is true, and returns
+// its name. Enums with the same name and values, such as a property's and a parameter's, are one
+// declaration. An enum whose name is taken by a different one is named fallback instead, if
+// fallback is not empty.
+func (b *builder) enum(name, fallback string, s *spec.Obj, protocol bool) (string, error) {
 	d := &enumDecl{name: name, doc: s.Str("description")}
 	seen := map[string]string{}
 	for _, v := range s.Arr("enum") {
@@ -569,7 +637,7 @@ func (b *builder) enum(name, fallback string, s *spec.Obj) (string, error) {
 	if prev, ok := b.sources[name]; (ok && prev != source || !validTypeName(name)) && fallback != "" {
 		d.name = fallback
 	}
-	_, err := b.addDecl(d, source)
+	_, err := b.addDecl(d, source, protocol)
 	return d.name, err
 }
 
@@ -789,10 +857,10 @@ func (b *builder) result(o *operation, resp *spec.Obj, respName, pascal string, 
 		}
 		if b.sources[name] != source {
 			d := &structDecl{name: name}
-			if _, err := b.addDecl(d, source); err != nil {
+			if _, err := b.addDecl(d, source, false); err != nil {
 				return err
 			}
-			built, err := b.structDecl(name, s, resp.Str("description"), false, name)
+			built, err := b.structDecl(name, s, resp.Str("description"), false, false, name)
 			if err != nil {
 				return fmt.Errorf("%s: %w", source, err)
 			}
@@ -815,6 +883,7 @@ var reservedNames = map[string]bool{
 	"Address": true, "BlockHash": true, "ByteString": true, "WireValue": true, "WireContext": true, "WireObject": true,
 	"WireObjectBuilder": true, "WireError": true, "WireStringEnum": true, "WireConvertible": true,
 	"QueryItems": true, "APIRequest": true, "APIError": true, "HTTPTransport": true,
+	ProtocolModule: true, ClientModule: true,
 }
 
 // validTypeName reports whether a declaration can have the given name: Swift reserves some
@@ -839,12 +908,22 @@ func checkNames(a *api) error {
 		}
 		return nil
 	}
-	// A nested type with the name of a top-level one would shadow it inside its struct.
+	// A nested type with the name of a top-level one, in the namespace or the AlgorandProtocol
+	// module, would shadow it inside its struct.
+	topLevel := func(name string) (string, bool) {
+		if _, ok := a.protocol[name]; ok {
+			return ProtocolModule + "." + name, true
+		}
+		if _, ok := a.decls[name]; ok {
+			return a.namespace + "." + name, true
+		}
+		return "", false
+	}
 	var checkNested func(s *structDecl, scope string) error
 	checkNested = func(s *structDecl, scope string) error {
 		for _, n := range s.nested {
-			if _, ok := a.decls[n.declName()]; ok {
-				return fmt.Errorf("%s%s.%s would shadow %s.%s", scope, s.name, n.declName(), a.namespace, n.declName())
+			if shadowed, ok := topLevel(n.declName()); ok {
+				return fmt.Errorf("%s%s.%s would shadow %s", scope, s.name, n.declName(), shadowed)
 			}
 			if ns, ok := n.(*structDecl); ok {
 				if err := checkNested(ns, scope+s.name+"."); err != nil {
@@ -854,13 +933,18 @@ func checkNames(a *api) error {
 		}
 		return nil
 	}
-	for _, d := range a.decls {
-		if err := check(d, a.namespace+"."); err != nil {
-			return err
-		}
-		if s, ok := d.(*structDecl); ok {
-			if err := checkNested(s, a.namespace+"."); err != nil {
+	for _, set := range []struct {
+		decls map[string]decl
+		scope string
+	}{{a.protocol, ProtocolModule + "."}, {a.decls, a.namespace + "."}} {
+		for _, d := range set.decls {
+			if err := check(d, set.scope); err != nil {
 				return err
+			}
+			if s, ok := d.(*structDecl); ok {
+				if err := checkNested(s, set.scope); err != nil {
+					return err
+				}
 			}
 		}
 	}
