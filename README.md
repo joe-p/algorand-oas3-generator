@@ -7,7 +7,7 @@ replaces the Java/Velocity generator in
 OpenAPI 3.0 and 3.1 specs directly.
 
 The first argument selects the SDK (`go`, `java`, `typescript`, `python`,
-`swift`, or `rust`):
+or `rust`):
 
 ```bash
 go run . go -sdk path/to/go-algorand-sdk \
@@ -23,7 +23,6 @@ What each language generates:
 | `java` | java-algorand-sdk | `src/main/java/com/algorand/algosdk/v2/client`: `model` (including the merged `Enums.java`), `algod`, `indexer`, and `common/AlgodClient.java` and `common/IndexerClient.java` |
 | `typescript` | js-algorand-sdk | `src/client/v2/{algod,indexer}/models/types.ts` (the clients are hand-written) |
 | `python` | py-algorand-sdk | `algosdk/v2client/models`: one module per model and `__init__.py` (the clients and `simulate_request.py` are hand-written) |
-| `swift` | a Swift package | `Sources/AlgorandProtocol` (`Block` and the models it uses), `Sources/AlgorandHTTP`, and `Sources/AlgorandAlgod` and `Sources/AlgorandIndexer`, each with its client and `Models` (see "Swift" below) |
 | `rust` | a Cargo workspace | `algorand-protocol` (`Block` and the models it uses), `algorand-http`, and `algorand-algod` and `algorand-indexer`, each with its `client.rs` and `models` (see "Rust" below) |
 
 Both `-algod` and `-indexer` are required. The two APIs share model files (see
@@ -83,7 +82,7 @@ than being dropped (see `checkSupported` in `internal/spec/parse.go`): `oneOf`,
 than a single `$ref`, `additionalProperties` with a schema (a map's value type
 would be lost), and a property with neither a type nor a `$ref` (such as one
 with only `const`). Only schemas the SDK models actually use are checked, so
-these constructs may still appear inside `x-algorand-format` or opaque schemas. Swift and Rust, which generate those schemas in full, also accept `allOf` composition (see "Swift" below).
+these constructs may still appear inside `x-algorand-format` or opaque schemas. Rust, which generates those schemas in full, also accepts `allOf` composition (see "Rust" below).
 
 Python has no Java-generator template, so its models follow the
 openapi-generator style of the SDK's existing model files. Constructor
@@ -116,82 +115,116 @@ that algod documents keeps algod's description.
 TypeScript keeps a separate `types.ts` per API, so its models are not merged:
 each file follows its own spec.
 
-## Swift
+## Rust
 
-There is no earlier Swift SDK, so the Swift generator (`internal/swift`) is not
+There is no earlier Rust SDK, so the Rust generator (`internal/rust`) is not
 bound by the compatibility rules above. It reads the specs as written
 (`spec.AlgodNoLegacy` and `spec.IndexerNoLegacy`) and walks the normalized
-document itself instead of using `spec.API`:
+document itself (`model.go`) instead of using `spec.API`:
 
 - **Names** come from `x-go-name` where the spec has one, and otherwise from
-  the spec name with Go's initialisms, so `x-go-name: AssetID` and `asset-id`
-  both become `assetID`. Algod and indexer models live in separate
-  namespaces (`Algod.Account`, `Indexer.Account`) instead of being merged.
+  the spec name with Go's initialisms, in snake case, so `x-go-name: AssetID`
+  and `asset-id` both become `asset_id`, and `KVMods` becomes `kv_mods`.
+  Keywords become raw identifiers (`r#type`). Inline objects are top-level
+  types named after their owner, since Rust has no nested types
+  (`GenesisAllocationState`). Types keep their spec names, so algod's `Box`
+  schema is `algorand_algod::Box`; it shadows std's `Box` under a glob import,
+  and the generated code writes `std::boxed::Box` in full. Names the generated
+  code relies on, such as `Result`, `String`, `Error`, and the runtime's
+  types, are reserved (`reservedNames`), as is `Type`, which is too vague for
+  a crate's top level.
 - **Protocol structures**: `Block`, `BlockCertificate`, `LedgerStateDelta`,
   `SignedTransaction`, and every schema they reference are generated as full
   models rather than opaque values. They follow Algorand's canonical encoding:
   an absent field holds its zero value, zero values are omitted when encoding,
   and in msgpack addresses are 32 raw bytes.
 - **Composition**: a schema composed with `allOf`, which describes a Go struct
-  that embeds others, is a struct with a member for each referenced schema,
+  that embeds others, is a struct with a field for each referenced schema,
   encoded in the struct's own map as Go encodes embedded structs. For example,
-  `SignedTransactionInBlock` has `signedTransaction` and `applyData` members and
-  its own `hasGenesisID` and `hasGenesisHash`. The properties of an inline
-  `allOf` part are the struct's own. Two parts that encode the same key are an
-  error.
-- **Modules**: the structures fixed by consensus, which the spec marks
-  `x-algorand-consensus: true` (`Block`, `BlockCertificate`, and
+  `SignedTransactionInBlock` has `signed_transaction` and `apply_data` fields
+  and its own `has_genesis_id` and `has_genesis_hash`. The properties of an
+  inline `allOf` part are the struct's own. Two parts that encode the same key
+  are an error.
+- **Crates**: a Cargo workspace. The structures fixed by consensus, which the
+  spec marks `x-algorand-consensus: true` (`Block`, `BlockCertificate`, and
   `SignedTransaction`), and every schema they reference (such as
-  `Transaction` and `SignedTransactionInBlock`) are top-level types of their
-  own module, `AlgorandProtocol`, so that code working with blocks does not
-  need the clients. Their encoding can only gain fields, since nodes must keep
+  `Transaction` and `SignedTransactionInBlock`) are in `algorand-protocol`,
+  with the encoding runtime, so that code working with blocks does not need
+  the clients. Their encoding can only gain fields, since nodes must keep
   decoding old blocks. `LedgerStateDelta` is a node's own structure, whose
-  encoding can change, so the spec does not mark it and it stays in `Algod`. Each API is a module of its own: `AlgorandAlgod` holds
-  `AlgodClient` and the `Algod` models, and `AlgorandIndexer` holds
-  `IndexerClient` and the `Indexer` models. Both depend on `AlgorandProtocol`
-  and on `AlgorandHTTP`, the HTTP runtime they share, and re-export both, so
-  importing one API module is enough to use it. The API modules are not named
-  after their clients because Swift resolves a module-qualified name such as
-  `AlgodClient.Algod` against a type with the module's name. The types of
-  `AlgorandProtocol` share one set of names with `Algod`, so a name cannot mean different
-  types in the two modules.
-- **Encodings**: models decode from and encode to both JSON and msgpack.
-  Operations that offer msgpack are requested as msgpack, which keeps the bytes
-  that JSON loses (`x-algorand-lossy-json`). Go strings that may hold raw bytes
-  are `ByteString`.
-- **Clients**: `AlgodClient` and `IndexerClient` have one `async throws`
-  method per operation, over a replaceable `HTTPTransport` (`URLSession` by
-  default). Enums accept values they do not list. An integer enum, such as
-  `Transaction.onCompletion`, takes its value names from `x-enum-varnames`
-  and their documentation from `x-enum-descriptions`.
+  encoding can change, so the spec does not mark it and it stays in
+  `algorand-algod`. `algorand-http` holds the HTTP runtime, and
+  `algorand-algod` and `algorand-indexer` each hold a client and models. The
+  API crates keep their models apart instead of merging them, so
+  `algorand_algod::Account` and `algorand_indexer::Account` are different
+  types. The types of `algorand-protocol` share one set of names with
+  `algorand-algod`, so a name cannot mean different types in the two crates.
+  Each API crate re-exports `algorand-http` and `algorand-protocol`, so
+  `use algorand_algod::*` is enough to call the client. `algorand-indexer`
+  re-exports only the protocol runtime (`algorand_protocol::runtime`), not its
+  models: indexer's own `Transaction` would otherwise make the glob imports
+  ambiguous.
+- **Fields**: every type implements `Default`, which is the zero value of a
+  canonical field, so a model is built with
+  `Transaction { amount: 5, ..Default::default() }`. Optional fields are
+  `Option<T>`. Byte arrays are `Bytes`, a newtype over `Vec<u8>`, because a
+  blanket `Vec<T>` encoding cannot also encode `Vec<u8>` as msgpack bin.
+  A struct that contains itself without a `Vec` or map in between cannot be
+  laid out in Rust and is an error (`checkRecursion`).
+- **Encodings**: models decode from and encode to both JSON and msgpack. The
+  `Wire` trait converts to and from `WireValue`, and `decode` and `encode` read
+  and write JSON or msgpack. Operations that offer msgpack are requested as
+  msgpack, which keeps the bytes that JSON loses (`x-algorand-lossy-json`). Go
+  strings that may hold raw bytes are `ByteString`. The JSON and msgpack
+  coders are hand-written, because general-purpose crates round large
+  integers or cannot keep raw bytes in a msgpack str or sort keys
+  canonically.
+- **Enums** accept values they do not list. They are newtypes with associated
+  constants: `TransactionType(Cow<'static, str>)` with `TransactionType::PAY`,
+  and `OnCompletion(u64)` with `OnCompletion::NO_OP`. An integer enum takes its
+  value names from `x-enum-varnames`, which its `Display` uses, and their
+  documentation from `x-enum-descriptions`.
+- **Clients**: `AlgodClient` and `IndexerClient` have one `async fn` per
+  operation returning `Result<T, Error>`. Path parameters and other required
+  parameters are arguments. The optional ones are fields of a generated
+  `<Operation>Params` struct, the last argument, since Rust has no default
+  arguments. Pass `Default::default()` for none. The clients send requests
+  through `HttpTransport`, a trait with boxed futures that works as a trait
+  object without the `async-trait` crate. `with_transport` takes any
+  implementation. With the `reqwest` feature, `algorand-http` adds
+  `ReqwestTransport` and the clients add `new(base_url, token)`.
+- **Docs**: rustdoc compiles indented and fenced code blocks as doctests and
+  reads `[x]` as a link, so `docComment` limits indentation, marks fences as
+  `text`, and escapes brackets that are not markdown links.
 
-The generated modules depend only on Foundation. Their runtime is copied from
-`internal/swift/runtime`, which has a directory per module: JSON and msgpack
-coding, `Address`, `BlockHash`, `SHA512_256Digest`, and `ByteString` go into
-`AlgorandProtocol`, and HTTP into `AlgorandHTTP`. The runtime covers only
-what the models need to decode and encode exactly. Behaviour that consensus
-defines over the models, such as transaction and group IDs, the bytes each
-kind of signature is made over, restoring the genesis ID and hash of a block's
-transactions, and merging multisig signatures, belongs in the SDK built on
-these modules. The Swift tests still check transaction IDs and block hashes
-from go-algorand, computed in the tests, because they show that the canonical
-encoding is byte-exact. The generator replaces `Runtime` and `Models` under
-`Sources/AlgorandProtocol`, `Runtime` under `Sources/AlgorandHTTP`, and the
-client file and `Models` under each API module. It writes a `Package.swift`,
-with library products for `AlgorandProtocol`, `AlgorandAlgod`, and
-`AlgorandIndexer`, if the SDK directory has none. An existing `Package.swift`
-is left alone, so one written for an earlier layout needs its targets updated
-by hand.
+The crates have no dependencies but each other, and `reqwest` behind the
+feature. SHA-512/256, base32, and base64 are hand-written in the runtime,
+which is copied from `internal/rust/runtime`, one directory per crate: JSON
+and msgpack coding, `Address`, `BlockHash`, `Sha512_256Digest`, `Bytes`, and
+`ByteString` go into `algorand-protocol`, and HTTP into `algorand-http`. The
+runtime covers only what the models need to decode and encode exactly.
+Behaviour that consensus defines over the models, such as transaction and
+group IDs, the bytes each kind of signature is made over, restoring the
+genesis ID and hash of a block's transactions, and merging multisig
+signatures, belongs in the SDK built on these crates. `sha512_256` is public,
+because the SDK needs it for them. The Rust tests still check transaction IDs
+and block hashes from go-algorand, computed in the tests, because they show
+that the canonical encoding is byte-exact.
+
+The generator replaces `src/runtime` and `src/models` in `algorand-protocol`,
+`src/runtime` in `algorand-http`, and `src/models` and `src/client.rs` in each
+API crate. It writes the workspace `Cargo.toml` and each crate's `Cargo.toml`
+and `src/lib.rs` only where they are missing, so they can be edited. One kept
+from an earlier layout needs updating by hand.
 
 The spec's encoding hints describe what its JSON types cannot:
 `x-algorand-format: Address` and `BlockHash`, whose msgpack and JSON forms
-differ, `Digest`, a SHA-512/256 digest such as a group ID or genesis hash, which
-becomes `SHA512_256Digest` rather than `Data` (named after CryptoKit's digest
-types, so as not to clash with CryptoKit's `Digest` protocol, which it conforms
-to where CryptoKit exists; on a path or query parameter, such as a transaction
-ID, it is base32), and `x-algorand-key-format`, the Go key type of a map, which msgpack
-keeps (see go-algorand's `daemon/algod/api/README.md`). A map in a protocol
-structure without a key format fails to generate. For the legacy languages,
+differ, `Digest`, a SHA-512/256 digest such as a group ID or genesis hash,
+which becomes `Sha512_256Digest` rather than `Bytes` (on a path or query
+parameter, such as a transaction ID, it is base32), and
+`x-algorand-key-format`, the Go key type of a map, which msgpack keeps (see
+go-algorand's `daemon/algod/api/README.md`). A map in a protocol structure
+without a key format fails to generate. For the legacy languages,
 `AlgodCompat` drops the address hints that the legacy spec did not have, as
 go-algorand's `ALGOD_LEGACY_OVERRIDES` does for `algod.oas2.json`; the legacy
 generators ignore the `Digest` and `OnCompletion` hints and the
@@ -205,74 +238,6 @@ Models are generated only for schemas reachable from operations that are not
 tagged `private` or `experimental`. Schemas used only inside an
 `x-algorand-format` schema are also left out.
 
-## Rust
-
-The Rust generator (`internal/rust`) follows the Swift generator: the same
-document walk (`model.go` is a port of Swift's), the same protocol structures,
-canonical encoding, `allOf` composition, and client rules. Only the mapping
-to Rust differs:
-
-- **Crates**: a Cargo workspace with `algorand-protocol` (the
-  `x-algorand-consensus` structures, the schemas they reference, and the
-  encoding runtime), `algorand-http` (the HTTP runtime), and `algorand-algod`
-  and `algorand-indexer`, each with its client and models. The crates separate
-  the APIs as Swift's namespaces do, so `algorand_algod::Account` and
-  `algorand_indexer::Account` are different types. Each API crate re-exports
-  `algorand-http` and `algorand-protocol`, so `use algorand_algod::*` is
-  enough to call the client. `algorand-indexer` re-exports only the protocol
-  runtime (`algorand_protocol::runtime`), not its models: indexer's own
-  `Transaction` would otherwise make the glob imports ambiguous.
-- **Names** are snake case from the same words as Swift's camel case
-  (`x-go-name: AssetID` and `asset-id` both become `asset_id`; `KVMods`
-  becomes `kv_mods`). Keywords become raw identifiers (`r#type`). Inline
-  objects are top-level types named after their owner, since Rust has no
-  nested types (`GenesisAllocationState`). Types keep their spec names, so
-  algod's `Box` schema is `algorand_algod::Box`; it shadows std's `Box` under a
-  glob import, and the generated code writes `std::boxed::Box` in full. Names
-  the generated code relies on, such as `Result`, `String`, `Error`, and the
-  runtime's types, are reserved (`reservedNames`), as is `Type`, which is too
-  vague for a crate's top level.
-- **Fields**: every type implements `Default`, which is the zero value of a
-  canonical field, so a model is built with
-  `Transaction { amount: 5, ..Default::default() }`. Optional fields are
-  `Option<T>`. Byte arrays are `Bytes`, a newtype over `Vec<u8>`, because a
-  blanket `Vec<T>` encoding cannot also encode `Vec<u8>` as msgpack bin.
-  A struct that contains itself without a `Vec` or map in between cannot be
-  laid out in Rust and is an error (`checkRecursion`).
-- **Enums** are open newtypes with associated constants:
-  `TransactionType(Cow<'static, str>)` with `TransactionType::PAY`, and
-  `OnCompletion(u64)` with `OnCompletion::NO_OP`, whose `Display` is the
-  value's name from `x-enum-varnames`.
-- **Encoding**: the `Wire` trait converts to and from `WireValue`, and
-  `decode` and `encode` read and write JSON or msgpack. The JSON and msgpack
-  coders are hand-written, as in Swift, because general-purpose crates round
-  large integers or cannot keep raw bytes in a msgpack str or sort keys
-  canonically.
-- **Clients**: one `async fn` per operation returning `Result<T, Error>`.
-  Path parameters and other required parameters are arguments. The optional
-  ones are fields of a generated `<Operation>Params` struct, the last argument,
-  since Rust has no default arguments. Pass `Default::default()` for none. The
-  clients send requests through `HttpTransport`, a trait with boxed futures
-  that works as a trait object without the `async-trait` crate.
-  `with_transport` takes any implementation. With the `reqwest` feature,
-  `algorand-http` adds `ReqwestTransport` and the clients add
-  `new(base_url, token)`.
-- **Docs**: rustdoc compiles indented and fenced code blocks as doctests and
-  reads `[x]` as a link, so `docComment` limits indentation, marks fences as
-  `text`, and escapes brackets that are not markdown links.
-
-The crates have no dependencies but each other, and `reqwest` behind the
-feature. SHA-512/256, base32, and base64 are hand-written in the runtime,
-which is copied from `internal/rust/runtime`, one directory per crate. As with
-Swift, transaction IDs and other consensus behaviour belong in the SDK built on
-these crates. `sha512_256` is public, because the SDK needs it for them.
-
-The generator replaces `src/runtime` and `src/models` in `algorand-protocol`,
-`src/runtime` in `algorand-http`, and `src/models` and `src/client.rs` in each
-API crate. It writes the workspace `Cargo.toml` and each crate's `Cargo.toml`
-and `src/lib.rs` only where they are missing, so they can be edited. One kept
-from an earlier layout needs updating by hand.
-
 ## Layout
 
 | Package | Purpose |
@@ -283,13 +248,12 @@ from an earlier layout needs updating by hand.
 | `internal/java` | Java emitter, ported from the Java generator's `JavaGenerator` |
 | `internal/typescript` | TypeScript emitter and type overrides, ported from `typescript_templates` |
 | `internal/python` | Python emitter in the style of the SDK's openapi-generator models |
-| `internal/swift` | Swift emitter: the document walk (`model.go`), source output (`emit.go`), naming (`names.go`), and the Swift runtime of each module (`runtime`) |
-| `internal/rust` | Rust emitter: the document walk ported from Swift (`model.go`), source output (`emit.go`), naming (`names.go`), the workspace and its scaffold (`rust.go`), and the Rust runtime of each crate (`runtime`) |
+| `internal/rust` | Rust emitter: the document walk (`model.go`), source output (`emit.go`), naming (`names.go`), the workspace and its scaffold (`rust.go`), and the Rust runtime of each crate (`runtime`) |
 | `internal/snapshot` | Helpers for the snapshot tests |
 
 Each language package exports one function, `Generate`. The legacy languages
 take the parsed APIs (`Generate(sdkDir string, algod, indexer *spec.API) error`);
-Swift and Rust take the spec paths (`Generate(sdkDir, algodSpec, indexerSpec string) error`).
+Rust takes the spec paths (`Generate(sdkDir, algodSpec, indexerSpec string) error`).
 
 ## Tests
 
@@ -304,8 +268,8 @@ indexer specs in `sources/` (`algod.oas3.yml` and `indexer.oas2.json`) and
 compares it with the package's `testdata/snapshot`. The snapshots are this
 generator's own reviewed output, not code from the SDKs, so the tests catch
 unintended output changes rather than proving SDK compatibility. The
-TypeScript snapshot is not run through prettier, and the Swift and Rust
-snapshots leave out the runtime files, which are copied verbatim. The Rust
+TypeScript snapshot is not run through prettier, and the Rust
+snapshot leaves out the runtime files, which are copied verbatim. The Rust
 snapshot includes the manifests and `lib.rs` files that Generate writes when
 missing. The Python snapshot passes
 `black -l 79 --check` with black 23; later versions reformat the docstring in
@@ -313,7 +277,7 @@ missing. The Python snapshot passes
 run:
 
 ```bash
-go test ./internal/golang ./internal/java ./internal/python ./internal/typescript ./internal/swift ./internal/rust -run TestSnapshot -update
+go test ./internal/golang ./internal/java ./internal/python ./internal/typescript ./internal/rust -run TestSnapshot -update
 ```
 
 To check SDK compatibility, generate into a clean checkout of each SDK and
@@ -324,16 +288,8 @@ The legacy languages' `TestSpecForms` checks that the two forms of
 generate identical code: the OpenAPI 3.1 spec and its Swagger 2.0 form
 (`api.oas2.json`, converted with go-algorand's `oas3to2.py`). The real specs
 cannot be compared this way: `algod.oas2.json` is the legacy-compatible spec,
-not an input of this generator. Swift and Rust skip the check, because the conversion
+not an input of this generator. Rust skips the check, because the conversion
 drops `x-go-name` and the msgpack media types.
-
-`TestSwiftBuild` generates the Swift package from the specs in `sources/`,
-builds it, and runs the Swift tests in `internal/swift/testdata/SwiftTests`. It
-needs a Swift toolchain, so it runs only when asked:
-
-```bash
-go test ./internal/swift -run TestSwiftBuild -swift
-```
 
 `TestRustBuild` generates the Rust workspace from the specs in `sources/`,
 adds a crate with the tests in `internal/rust/testdata/tests`, and runs

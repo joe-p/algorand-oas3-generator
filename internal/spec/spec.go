@@ -433,7 +433,7 @@ func rewriteSchemas(node any, inline map[string]*Obj) (any, error) {
 //
 // A schema that is a $ref to a component schema is copied onto the parameter, unless keepRef is
 // true: then the parameter keeps the reference as a single-element allOf, so that a generator
-// that names types after schemas, such as Swift's, uses the component schema's name.
+// that names types after schemas, such as Rust's, uses the component schema's name.
 func normalizeParameter(param *Obj, schemas *Obj, keepRef bool) error {
 	if param.Has("$ref") {
 		return nil

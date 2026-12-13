@@ -1,6 +1,6 @@
-// Package rust generates a Cargo workspace of algod and indexer clients and models in Rust. Like
-// the Swift generator, it reads the specs as written (spec.AlgodNoLegacy) rather than through
-// the legacy settings that the older languages use:
+// Package rust generates a Cargo workspace of algod and indexer clients and models in Rust. It
+// reads the specs as written (spec.AlgodNoLegacy) rather than through the legacy settings that
+// the older languages use:
 //
 //   - Names come from x-go-name where the spec has one, and otherwise from the spec name with
 //     Go's initialisms, in snake case, so AssetID and asset-id both become asset_id.

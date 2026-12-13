@@ -117,7 +117,7 @@ var IndexerCompat = Compat{
 	modelSkip:  []string{"PostParticipationResponse", "ParticipationKey", "ParticipationKeysResponse"},
 }
 
-// AlgodNoLegacy configures algod for an SDK with no legacy API to keep (Swift): the spec is
+// AlgodNoLegacy configures algod for an SDK with no legacy API to keep (Rust): the spec is
 // read as written, and the msgpack-encoded protocol schemas keep their properties.
 var AlgodNoLegacy = Compat{Name: "algod", AuthHeader: "X-Algo-API-Token", keepEncodedSchemas: true}
 

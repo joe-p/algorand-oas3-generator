@@ -1,7 +1,7 @@
 # Rules a new language generator must follow
 
-Each rule names where the Swift generator implements it. Paths are relative to the repository
-root; `model.go`, `emit.go`, and `names.go` are in `internal/swift/`.
+Each rule names where the Rust generator implements it. Paths are relative to the repository
+root; `model.go`, `emit.go`, `names.go`, and `rust.go` are in `internal/rust/`.
 
 ## Checklist
 
@@ -26,6 +26,7 @@ Use this as the review list for a new generator.
 - [ ] Enums de-duplicated by name + values, with fallback names on clash
 - [ ] Names from `x-go-name`, else Go-initialism camel case
 - [ ] Every collision is an error (types, members, params, wire keys, enum cases, shadowing, reserved names)
+- [ ] Language-specific hazards checked (Rust: recursive structs, rustdoc doctests/links, glob-import ambiguity)
 - [ ] `format` query param removed from the API and set by the client; msgpack only if the response content lists it
 - [ ] Success response = 200 or first 2xx; text / bytes / void / model result kinds
 - [ ] Body: raw bytes vs encoded model; msgpack preferred over JSON
@@ -60,38 +61,38 @@ Use this as the review list for a new generator.
   module.
 - `canonicalSchemas`: everything with `x-algorand-format` and its references is canonically
   encoded. `LedgerStateDelta` is canonical but not consensus (its encoding may change), so it
-  stays in the Algod namespace.
-- `addDecl`: the protocol module and an API namespace share one name set.
-- Algod and indexer models are separate (`Algod.Account`, `Indexer.Account`); they are not merged
-  like Go/Java/Python models.
-- Swift-specific: API modules are named `AlgorandAlgod`, not `AlgodClient`, because Swift resolves
-  `AlgodClient.Algod` against the type named like the module. Check for similar lookup rules in
-  the target language.
+  stays in `algorand-algod`.
+- `addDecl`: the protocol crate and an API crate share one name set.
+- Algod and indexer models are separate (`algorand_algod::Account`, `algorand_indexer::Account`);
+  they are not merged like Go/Java/Python models.
+- Rust-specific: `algorand-indexer` re-exports only `algorand_protocol::runtime`, not the protocol
+  models, because indexer's own `Transaction` would make `use algorand_indexer::*` ambiguous. Check
+  the target's import/lookup rules for similar clashes.
 
 ## Canonical encoding
 
 go-algorand encodes protocol structures with `codec` `omitempty` on every field, and sorted keys.
 
-- `structDecl`: in a canonical struct every non-optional field has a zero value (`field.zero`), and
-  decoding uses `optional(key) ?? zero` (`emit.go` `writeStruct`).
-- Encoding uses `setIfNonZero`. A canonical struct has its own `isWireZero` (all fields zero), so
-  an all-zero nested struct is omitted too.
+- `structDecl`: in a canonical struct every non-optional field has a zero value (its `Default`),
+  and decoding uses `or_zero(key)` (`emit.go` `writeStruct`).
+- Encoding uses `set_if_non_zero`. A canonical struct has its own `is_wire_zero` (all fields zero),
+  so an all-zero nested struct is omitted too.
 - Optionality: only `x-nullable` + `$ref` (a Go pointer to a struct) is optional. A nil Go slice or
   map encodes like an empty one, so those are never optional. Non-canonical models instead use
-  `optional = nullable || !required`.
-- `WireContext.canonical` (`runtime/AlgorandProtocol/Wire.swift`): an `Address` is 32 raw bytes
+  `optional = nullable || !required` (`Option<T>`).
+- `WireContext.canonical` (`runtime/algorand-protocol/wire.rs`; used in `bytes.rs`): an `Address` is 32 raw bytes
   only in msgpack *and* inside a canonical structure. REST models encode addresses as base32 strings
   even in msgpack. `BlockHash` and digests are bytes in all msgpack.
 - Go strings can hold any bytes and go-algorand writes them as msgpack `str`. Strings in canonical
   structures, string map keys in canonical structures, and strings under `x-algorand-lossy-json`
   (including array items) are `ByteString`. In JSON, algod replaces invalid UTF-8 with U+FFFD, which
   is why msgpack is preferred.
-- `runtime/AlgorandProtocol/Encoding.swift`: msgpack maps are written with keys sorted (integers by
+- `runtime/algorand-protocol/encoding.rs` (`canonical_order`): msgpack maps are written with keys sorted (integers by
   value, negative before non-negative, then strings and bytes by raw bytes). Integers use the
-  smallest encoding. Floats are float64. `bin` and `str` are distinct (`.bytes` vs
-  `.string`/`.binaryString`).
+  smallest encoding. Floats are float64. `bin` and `str` are distinct (`WireValue::Bytes` vs
+  `String`/`BinaryString`).
 - Decoding must accept a map key as `str` or `bin` (`WireObject`).
-- Proof: `CanonicalVectorTests` hash `"TX" + encoding` and the block header encoding and compare
+- Proof: `canonical_vectors` in `testdata/tests/algorand_client.rs` hash `"TX" + encoding` and the block header encoding and compare
   them with IDs computed by go-algorand.
 
 Out of scope for the generator (belongs to the SDK built on top): computing transaction/group IDs,
@@ -102,8 +103,8 @@ multisig merging.
 
 - `checkSupported`, `composed`, `schemaRef`, `structDecl`, `wireKeys`.
 - `allOf` describes a Go struct embedding others. Each `$ref` part becomes a member named
-  `lowerCamel(SchemaName)`, encoded **into the parent's own map** (`WireObjectBuilder.embed`; decode
-  by passing the whole map to the member's decoder).
+  `snake(SchemaName)`, encoded **into the parent's own map** (`WireObjectBuilder::embed`; decode
+  by passing the whole map to the member's `from_wire`).
 - Inline parts may only declare properties; their properties are the parent's own.
 - Embedded members come first, in `allOf` order, then properties sorted by key.
 - Two parts that would encode the same wire key are an error (checked through nested `allOf`).
@@ -114,28 +115,30 @@ multisig merging.
 
 `resolve`, `integerType`, `mapKeyType`:
 
-| Schema | Swift type | Zero |
+| Schema | Rust type | Zero (`Default`) |
 | --- | --- | --- |
-| integer, no format or `uint64` | `UInt64` | `0` |
+| integer, no format or `uint64` | `u64` | `0` |
 | `int64`, `uint32`, `int32`, `uint16`, `uint8` | matching width | `0` |
-| number | `Double` | `0` |
-| boolean | `Bool` | `false` |
+| number | `f64` | `0` |
+| boolean | `bool` | `false` |
+| string | `String` | `""` |
 | string + `x-algorand-lossy-json` (or lossy array item) | `ByteString` | empty |
-| string + `x-algorand-format: Address` | `Address` | `.zero` |
-| string + `BlockHash` | `BlockHash` (`blk-` + base32 in JSON) | `.zero` |
-| string + `Digest` | `SHA512_256Digest` (base64 in JSON, base32 in path/query/description) | `.zero` |
-| string + `format: byte`/`binary` or `x-algorand-format: base64` | `Data` | empty |
-| array | `[T]` | `[]` |
-| object with properties / composed | generated struct (inline ones nested in the owner) | `.init()` |
-| object with typed `additionalProperties` | `[K: V]`, K from `x-algorand-key-format` | `[:]` |
-| free-form object | `WireValue` (dynamic) | `.null` |
+| string + `x-algorand-format: Address` | `Address` | all-zero |
+| string + `BlockHash` | `BlockHash` (`blk-` + base32 in JSON) | all-zero |
+| string + `Digest` | `Sha512_256Digest` (base64 in JSON, base32 in path/query/description) | all-zero |
+| string + `format: byte`/`binary` or `x-algorand-format: base64` | `Bytes` (newtype over `Vec<u8>`, msgpack bin) | empty |
+| array | `Vec<T>` | empty |
+| object with properties / composed | generated struct (inline ones top-level, named after the owner) | `Default` |
+| object with typed `additionalProperties` | `BTreeMap<K, V>`, K from `x-algorand-key-format` | empty |
+| free-form object | `WireValue` (dynamic) | `Null` |
 | `$ref` to an alias (e.g. named array) | the alias's type, inline | |
 
 - The integer format can also come from `x-algorand-format`. An unknown format is an error.
 - `x-algorand-key-format`: `uint64`, `string` (a byte string in canonical structures), `bytes`,
   `object`. A map in a canonical structure without it is an error, so a new map cannot silently
   get a key type that fails to decode.
-- Integer map keys are decimal strings in JSON and integers in msgpack (`WireInteger.wireKey`).
+- Integer map keys are decimal strings in JSON and integers in msgpack (`WireKey` impls in
+  `wire.rs`).
 - Integer decoding must accept JSON floats that are exact integers.
 
 ## Enums
@@ -149,8 +152,11 @@ multisig merging.
 - Enums are top-level declarations. Two with the same name and values are one declaration. On a
   clash, a property enum is named owner + property and a parameter enum operation + parameter
   (`enumFallback`).
-- Case names: `close-to` → `closeTo`; leading digit → `v` prefix; empty → `empty`; `none`/`some` →
-  `noneValue`/`someValue` (Swift Optional clash: check the target's equivalents); keywords escaped.
+- Case names: `close-to` → `CLOSE_TO`; leading digit → `V` prefix; empty → `EMPTY`. Rust's
+  screaming-case constants cannot clash with keywords or `Option`'s `None`/`Some`; check the
+  target's equivalents (a lower-camel scheme would need `none` → `noneValue`).
+- Rust enums are newtypes (`TransactionType(Cow<'static, str>)`, `OnCompletion(u64)`) with
+  associated constants; an integer enum's `Display` uses the `x-enum-varnames` name.
 - Duplicate case names or values are errors.
 
 ## Names
@@ -158,21 +164,26 @@ multisig merging.
 `names.go`, `structDecl`, `operation`.
 
 - Members: `x-go-name` if present, else `upperCamel(key)` with Go's initialisms (`initialisms`),
-  then lower camel. `asset-id` and `AssetID` → `assetID`; `KVMods` → `kvMods`; `IDs` → `ids`;
-  `URL` → `url`; `txid` → `txid`.
-- Inline object types: `UpperCamel(goName)`, plus `Item` for array items, prefixed with the owner
-  name if the name is reserved. Inline responses: the component response name, else
+  then `snake` (word split by `camelWords`). `asset-id` and `AssetID` → `asset_id`; `KVMods` →
+  `kv_mods`; `IDs` → `ids`; `URL` → `url`; `txid` → `txid`.
+- Keywords: raw identifiers (`r#type`) via `ident`; `self`/`Self`/`super`/`crate`/`_` cannot be raw
+  and get a trailing `_` (`unrawable`).
+- Inline object types: top-level types named owner + `UpperCamel(goName)` (Rust has no nested
+  types), plus `Item` for array items. Inline responses: the component response name, else
   `<OperationID>Response`.
-- Methods: `lowerCamel(upperCamel(operationId))`.
+- Methods: `snake(upperCamel(operationId))`. Optional parameters go in a generated
+  `<Operation>Params` struct, the last argument.
 - Errors, never silent overwrites: two sources for one top-level name (`addDecl`), two members with
   one name, two parameters with one name, duplicate operation names, nested types shadowing
   top-level ones, and declarations named like a runtime type (`reservedNames`, `checkNames`).
-  Update the reserved list with every type the runtime defines.
+  Update the reserved list with every type the runtime defines. Rust also reserves prelude names
+  (`Result`, `String`, `Option`...) and `Type`, but not `Box`: algod has a `Box` schema, so
+  generated code writes `std::boxed::Box` in full.
 
 ## Operations and clients
 
 `operation`, `bodyType`, `successResponse`, `result`, `writeOperation`,
-`runtime/AlgorandHTTP/HTTP.swift`.
+`runtime/algorand-http/http.rs`.
 
 - The `format` query parameter is removed from the method. The client adds `format=msgpack` only
   when the **success response's content** lists `application/msgpack`. The parameter's enum is not
@@ -193,17 +204,21 @@ multisig merging.
   value. Path segments are percent-encoded with `/` escaped.
 - Non-2xx → an error with status, raw body, and `message` from a JSON or msgpack body (by
   `Content-Type`), else the body text.
-- Auth: `X-Algo-API-Token` / `X-Indexer-API-Token` from `Compat.AuthHeader`; constructor with base
-  URL + optional token, plus one taking a custom transport.
+- Auth: `X-Algo-API-Token` / `X-Indexer-API-Token` from `Compat.AuthHeader`; `with_transport` takes any
+  `HttpTransport`; `new(base_url, token)` exists with the `reqwest` feature.
 
 ## Output
 
 - `Generate` removes and rewrites only `generatedPaths()`, so hand-written files in the SDK
   survive. It writes a package manifest only if none exists.
 - Runtime files are embedded (`//go:embed runtime`) and copied verbatim; they are excluded from the
-  snapshot.
-- File names must be unique where the target's build tool requires it (Swift prefixes model files
-  with the namespace).
+  snapshot. Scaffold files (`Cargo.toml`s, `lib.rs`) are in the snapshot (`scaffoldFiles`).
+- File names must be unique and valid where the target's build tool requires it (Rust model files
+  are `snake(name).rs`, without the `r#` prefix).
 - Every generated file starts with a "Code generated by algorand-oas3-generator. DO NOT EDIT."
   header.
-- Doc comments: `docComment` unescapes `\[`/`\]` from the spec and keeps paragraph breaks.
+- Doc comments: `docComment` unescapes `\[`/`\]` from the spec and keeps paragraph breaks. For
+  rustdoc it also limits indentation (no accidental doctests), marks fences `text`, and escapes
+  brackets that are not links (`escapeBrackets`).
+- Rust-only: a struct that contains itself without a `Vec`/map in between is an error
+  (`checkRecursion`).
