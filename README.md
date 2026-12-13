@@ -158,8 +158,17 @@ document itself instead of using `spec.API`:
 
 The generated modules depend only on Foundation. Their runtime is copied from
 `internal/swift/runtime`, which has a directory per module: JSON and msgpack
-coding, `Address`, `BlockHash`, and `Block.signedTransactions` go into
-`AlgorandProtocol`, and HTTP into `AlgorandHTTP`. A block stores its
+coding, `Address`, `BlockHash`, `SHA512_256Digest`, `Block.signedTransactions`, and the
+identifiers that consensus defines go into `AlgorandProtocol`, and HTTP into
+`AlgorandHTTP`. The identifiers (`Identifiers.swift`) are transaction IDs
+(`Transaction.id`, and `innerID` and `innerTransactions` for inner
+transactions), group IDs (`[Transaction].groupID` and `assignGroupID`),
+application, logic signature, and multisig addresses (`Address` initializers),
+the bytes each kind of signature is made over (`BytesToSign`), and
+`BlockHeader.hash`. Each is the SHA-512/256 of one of go-algorand's
+`protocol.HashID` prefixes followed by canonical msgpack or raw bytes, so they
+need no cryptography beyond the module's own SHA-512/256; signing and signature
+verification, which need Ed25519, are left to the SDK. A block stores its
 transactions without the genesis ID and hash they share with it;
 `signedTransactions` restores them, as go-algorand's
 `BlockHeader.DecodeSignedTxn` does. Both fields are part of what a
@@ -175,7 +184,10 @@ by hand.
 
 The spec's encoding hints describe what its JSON types cannot:
 `x-algorand-format: Address` and `BlockHash`, whose msgpack and JSON forms
-differ, and `x-algorand-key-format`, the Go key type of a map, which msgpack
+differ, `Digest`, a SHA-512/256 digest such as a group ID or genesis hash, which
+becomes `SHA512_256Digest` rather than `Data` (named after CryptoKit's digest
+types, so as not to clash with CryptoKit's `Digest` protocol, which it conforms
+to where CryptoKit exists), and `x-algorand-key-format`, the Go key type of a map, which msgpack
 keeps (see go-algorand's `daemon/algod/api/README.md`). A map in a protocol
 structure without a key format fails to generate. For the legacy languages,
 `AlgodCompat` drops the address hints that the legacy spec did not have, as

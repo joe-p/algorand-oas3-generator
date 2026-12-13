@@ -439,6 +439,8 @@ func (b *builder) resolve(s *spec.Obj, st site) (typ, zero string, err error) {
 			return "Address", ".zero", nil
 		case s.Str("x-algorand-format") == "BlockHash":
 			return "BlockHash", ".zero", nil
+		case s.Str("x-algorand-format") == "Digest":
+			return "SHA512_256Digest", ".zero", nil
 		case s.Str("format") == "byte", s.Str("format") == "binary", s.Str("x-algorand-format") == "base64":
 			return "Data", "Data()", nil
 		}
@@ -1013,7 +1015,7 @@ var reservedNames = map[string]bool{
 	"Data": true, "String": true, "Bool": true, "Int": true, "Int32": true, "Int64": true,
 	"UInt8": true, "UInt16": true, "UInt32": true, "UInt64": true, "Double": true, "Array": true,
 	"Dictionary": true, "Optional": true, "Error": true, "URL": true, "URLSession": true,
-	"Address": true, "BlockHash": true, "ByteString": true, "WireValue": true, "WireContext": true, "WireObject": true,
+	"Address": true, "BlockHash": true, "SHA512_256Digest": true, "TransactionID": true, "ByteString": true, "WireValue": true, "WireContext": true, "WireObject": true,
 	"WireObjectBuilder": true, "WireError": true, "WireStringEnum": true, "WireConvertible": true,
 	"QueryItems": true, "APIRequest": true, "APIError": true, "HTTPTransport": true,
 	ProtocolModule: true, HTTPModule: true, "AlgorandAlgod": true, "AlgorandIndexer": true,

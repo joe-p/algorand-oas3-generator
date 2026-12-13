@@ -64,9 +64,9 @@ public struct Transaction: Hashable, Sendable, WireConvertible {
     /// Genesis ID.
     public var genesisID: String = ""
     /// Genesis hash.
-    public var genesisHash: Data = Data()
+    public var genesisHash: SHA512_256Digest = .zero
     /// Atomic transaction group ID.
-    public var group: Data = Data()
+    public var group: SHA512_256Digest = .zero
     /// Fields for a heartbeat transaction.
     public var heartbeat: HeartbeatTxnFields = .init()
     /// Last valid round.
@@ -135,8 +135,8 @@ public struct Transaction: Hashable, Sendable, WireConvertible {
         fee: UInt64 = 0,
         firstValid: UInt64 = 0,
         genesisID: String = "",
-        genesisHash: Data = Data(),
-        group: Data = Data(),
+        genesisHash: SHA512_256Digest = .zero,
+        group: SHA512_256Digest = .zero,
         heartbeat: HeartbeatTxnFields = .init(),
         lastValid: UInt64 = 0,
         lease: Data = Data(),
@@ -238,8 +238,8 @@ public struct Transaction: Hashable, Sendable, WireConvertible {
         self.fee = try o.optional("fee") ?? 0
         self.firstValid = try o.optional("fv") ?? 0
         self.genesisID = try o.optional("gen") ?? ""
-        self.genesisHash = try o.optional("gh") ?? Data()
-        self.group = try o.optional("grp") ?? Data()
+        self.genesisHash = try o.optional("gh") ?? .zero
+        self.group = try o.optional("grp") ?? .zero
         self.heartbeat = try o.optional("hb") ?? .init()
         self.lastValid = try o.optional("lv") ?? 0
         self.lease = try o.optional("lx") ?? Data()

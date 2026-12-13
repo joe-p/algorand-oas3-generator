@@ -8,17 +8,17 @@ import Foundation
 /// value, and fields holding their zero values are omitted when encoding.
 public struct ProposalValue: Hashable, Sendable, WireConvertible {
     /// Block header digest.
-    public var blockDigest: Data = Data()
+    public var blockDigest: SHA512_256Digest = .zero
     /// Block encoding digest.
-    public var encodingDigest: Data = Data()
+    public var encodingDigest: SHA512_256Digest = .zero
     /// Original period in which the value was proposed.
     public var originalPeriod: UInt64 = 0
     /// Address of the original proposer.
     public var originalProposer: Address = .zero
 
     public init(
-        blockDigest: Data = Data(),
-        encodingDigest: Data = Data(),
+        blockDigest: SHA512_256Digest = .zero,
+        encodingDigest: SHA512_256Digest = .zero,
         originalPeriod: UInt64 = 0,
         originalProposer: Address = .zero
     ) {
@@ -30,8 +30,8 @@ public struct ProposalValue: Hashable, Sendable, WireConvertible {
 
     public init(wire: WireValue, context: WireContext) throws {
         let o = try WireObject(wire, context: context, type: "ProposalValue")
-        self.blockDigest = try o.optional("dig") ?? Data()
-        self.encodingDigest = try o.optional("encdig") ?? Data()
+        self.blockDigest = try o.optional("dig") ?? .zero
+        self.encodingDigest = try o.optional("encdig") ?? .zero
         self.originalPeriod = try o.optional("oper") ?? 0
         self.originalProposer = try o.optional("oprop") ?? .zero
     }

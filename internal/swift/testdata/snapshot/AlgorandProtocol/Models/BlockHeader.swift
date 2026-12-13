@@ -22,7 +22,7 @@ public struct BlockHeader: Hashable, Sendable, WireConvertible {
     /// Genesis ID to which this block belongs.
     public var genesisID: String = ""
     /// Genesis hash to which this block belongs.
-    public var genesisHash: Data = Data()
+    public var genesisHash: SHA512_256Digest = .zero
     /// Block load expressed as a fixed-point integer with 6 digits of precision (1,000,000 = full).
     public var load: UInt64 = 0
     /// Last voting round for the next protocol proposal.
@@ -64,9 +64,9 @@ public struct BlockHeader: Hashable, Sendable, WireConvertible {
     /// Block creation timestamp in seconds since epoch.
     public var timestamp: Int64 = 0
     /// Root of transaction Merkle tree using SHA-512/256.
-    public var transactionsRoot: Data = Data()
+    public var transactionsRoot: SHA512_256Digest = .zero
     /// Root of transaction vector commitment Merkle tree using SHA-256.
-    public var transactionsRootSHA256: Data = Data()
+    public var transactionsRootSHA256: SHA512_256Digest = .zero
     /// Root of transaction vector commitment Merkle tree using SHA-512.
     public var transactionsRootSHA512: Data = Data()
     /// Delay in rounds between upgrade acceptance and execution.
@@ -84,7 +84,7 @@ public struct BlockHeader: Hashable, Sendable, WireConvertible {
         feeSink: Address = .zero,
         rewardsResidue: UInt64 = 0,
         genesisID: String = "",
-        genesisHash: Data = Data(),
+        genesisHash: SHA512_256Digest = .zero,
         load: UInt64 = 0,
         nextProtocolVoteBefore: UInt64 = 0,
         nextProtocol: String = "",
@@ -105,8 +105,8 @@ public struct BlockHeader: Hashable, Sendable, WireConvertible {
         stateProofTracking: [UInt64: StateProofTrackingData] = [:],
         txnCounter: UInt64 = 0,
         timestamp: Int64 = 0,
-        transactionsRoot: Data = Data(),
-        transactionsRootSHA256: Data = Data(),
+        transactionsRoot: SHA512_256Digest = .zero,
+        transactionsRootSHA256: SHA512_256Digest = .zero,
         transactionsRootSHA512: Data = Data(),
         upgradeDelay: UInt64 = 0,
         upgradePropose: String = "",
@@ -157,7 +157,7 @@ public struct BlockHeader: Hashable, Sendable, WireConvertible {
         self.feeSink = try o.optional("fees") ?? .zero
         self.rewardsResidue = try o.optional("frac") ?? 0
         self.genesisID = try o.optional("gen") ?? ""
-        self.genesisHash = try o.optional("gh") ?? Data()
+        self.genesisHash = try o.optional("gh") ?? .zero
         self.load = try o.optional("ld") ?? 0
         self.nextProtocolVoteBefore = try o.optional("nextbefore") ?? 0
         self.nextProtocol = try o.optional("nextproto") ?? ""
@@ -178,8 +178,8 @@ public struct BlockHeader: Hashable, Sendable, WireConvertible {
         self.stateProofTracking = try o.optional("spt") ?? [:]
         self.txnCounter = try o.optional("tc") ?? 0
         self.timestamp = try o.optional("ts") ?? 0
-        self.transactionsRoot = try o.optional("txn") ?? Data()
-        self.transactionsRootSHA256 = try o.optional("txn256") ?? Data()
+        self.transactionsRoot = try o.optional("txn") ?? .zero
+        self.transactionsRootSHA256 = try o.optional("txn256") ?? .zero
         self.transactionsRootSHA512 = try o.optional("txn512") ?? Data()
         self.upgradeDelay = try o.optional("upgradedelay") ?? 0
         self.upgradePropose = try o.optional("upgradeprop") ?? ""
