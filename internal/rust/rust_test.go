@@ -283,6 +283,56 @@ func TestReservedNames(t *testing.T) {
 	}
 }
 
+// TestExclusive checks that an x-algorand-exclusive property set becomes one optional union
+// field, and that the extension is rejected where it cannot be generated.
+func TestExclusive(t *testing.T) {
+	ext := func(kinds string) string {
+		return `"x-algorand-exclusive": {"name": "Auth", "description": "d", "kinds": {"$ref": "#/components/schemas/` + kinds + `"}}`
+	}
+	props := `"properties": {"a": {"type": "string", "format": "byte"}, "b": {"$ref": "#/components/schemas/Inner"}, "c": {"type": "integer"}}`
+	root := loadTestDoc(t, `{"openapi": "3.1.0", "paths": {}, "components": {"schemas": {
+		"Inner": {"properties": {"k": {"type": "integer"}}},
+		"Kind": {"type": "string", "enum": ["a", "b"], "x-enum-descriptions": ["A.", "B."]},
+		"Missing": {"type": "string", "enum": ["a", "z"]},
+		"Good": {`+props+`, `+ext("Kind")+`},
+		"NotAProperty": {`+props+`, `+ext("Missing")+`},
+		"NotAnEnum": {`+props+`, `+ext("Inner")+`}}}}`)
+	components := root.Obj("components").Obj("schemas")
+
+	b := newTestBuilder(root)
+	b.canonical = map[string]bool{"Good": true, "Inner": true}
+	if err := b.schemaModel("Good", components.Obj("Good")); err != nil {
+		t.Fatal(err)
+	}
+	d := b.api.decls["Good"].(*structDecl)
+	var got []string
+	for _, f := range d.fields {
+		got = append(got, f.name+":"+fieldType(f))
+	}
+	if want := []string{"auth:Option<Auth>", "c:u64"}; strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("Good fields = %v, want %v", got, want)
+	}
+	u, ok := b.api.decls["Auth"].(*unionDecl)
+	if !ok || u.kind != "Kind" || len(u.cases) != 2 || u.cases[0] != (unionCase{"a", "A", "Bytes", "A."}) || u.cases[1].typ != "Inner" {
+		t.Errorf("Auth = %+v", u)
+	}
+
+	for name, want := range map[string]string{
+		"NotAProperty": `kind "z" is not a property`,
+		"NotAnEnum":    "is not a string enum",
+	} {
+		b := newTestBuilder(root)
+		b.canonical = map[string]bool{name: true, "Inner": true}
+		if err := b.schemaModel(name, components.Obj(name)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("schemaModel(%s) = %v, want %q", name, err, want)
+		}
+	}
+	b = newTestBuilder(root)
+	if err := b.schemaModel("Good", components.Obj("Good")); err == nil || !strings.Contains(err.Error(), "only protocol structures") {
+		t.Errorf("schemaModel of a non-canonical struct = %v", err)
+	}
+}
+
 func loadTestDoc(t *testing.T, doc string) *spec.Obj {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "spec.json")

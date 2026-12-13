@@ -11,16 +11,10 @@ use crate::runtime::*;
 /// value, its `Default`, and fields holding their zero values are omitted when encoding.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SignedTransaction {
-    /// LogicSig program and optional delegation signature.
-    pub logic_sig: LogicSignature,
-    /// Multisig signature structure.
-    pub multisig: MultisigSignature,
-    /// Salted-key (post-quantum or hashed-key) signature structure.
-    pub salted_key_sig: SaltedKeySignature,
+    /// The signature that authorizes the transaction. A transaction carries at most one; only a state proof transaction is valid without one.
+    pub signature: Option<Signature>,
     /// Authorizing address used to verify the transaction signature when the account is rekeyed.
     pub auth_addr: Address,
-    /// Ed25519 signature.
-    pub signature: Bytes,
     /// An Algorand transaction in canonical wire encoding.
     pub transaction: Transaction,
 }
@@ -29,32 +23,25 @@ impl Wire for SignedTransaction {
     fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
         let o = WireObject::new(value, ctx, "SignedTransaction")?;
         Ok(SignedTransaction {
-            logic_sig: o.or_zero("lsig")?,
-            multisig: o.or_zero("msig")?,
-            salted_key_sig: o.or_zero("pqsig")?,
+            signature: Signature::from_wire_fields(&o)?,
             auth_addr: o.or_zero("sgnr")?,
-            signature: o.or_zero("sig")?,
             transaction: o.or_zero("txn")?,
         })
     }
 
     fn to_wire(&self, ctx: WireContext) -> WireValue {
         let mut o = WireObjectBuilder::new(ctx.model(true));
-        o.set_if_non_zero("lsig", &self.logic_sig);
-        o.set_if_non_zero("msig", &self.multisig);
-        o.set_if_non_zero("pqsig", &self.salted_key_sig);
+        if let Some(v) = &self.signature {
+            v.to_wire_fields(&mut o);
+        }
         o.set_if_non_zero("sgnr", &self.auth_addr);
-        o.set_if_non_zero("sig", &self.signature);
         o.set_if_non_zero("txn", &self.transaction);
         o.finish()
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.logic_sig.is_wire_zero()
-            && self.multisig.is_wire_zero()
-            && self.salted_key_sig.is_wire_zero()
+        self.signature.as_ref().map_or(true, Signature::is_wire_zero)
             && self.auth_addr.is_wire_zero()
-            && self.signature.is_wire_zero()
             && self.transaction.is_wire_zero()
     }
 }

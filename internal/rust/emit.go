@@ -42,6 +42,8 @@ func modelFile(d decl, runtime string) string {
 		writeEnum(&b, d)
 	case *intEnumDecl:
 		writeIntEnum(&b, d)
+	case *unionDecl:
+		writeUnion(&b, d)
 	}
 	return b.String()
 }
@@ -124,6 +126,53 @@ func writeEnum(b *strings.Builder, d *enumDecl) {
 	b.WriteString("    fn query_string(&self) -> String {\n        self.0.to_string()\n    }\n}\n")
 }
 
+// writeUnion writes the enum of an x-algorand-exclusive property set. It is not a wire value of
+// its own: its struct decodes and encodes it among its own fields, with the helpers written here.
+func writeUnion(b *strings.Builder, d *unionDecl) {
+	b.WriteString(docComment(d.doc, ""))
+	if d.doc != "" {
+		b.WriteString("///\n")
+	}
+	b.WriteString("/// Each case is encoded under its own key in the map of the structure that holds it.\n")
+	b.WriteString("#[derive(Clone, Debug, PartialEq)]\n")
+	fmt.Fprintf(b, "pub enum %s {\n", d.name)
+	for _, c := range d.cases {
+		b.WriteString(docComment(c.doc, "    "))
+		fmt.Fprintf(b, "    %s(%s),\n", c.name, c.typ)
+	}
+	b.WriteString("}\n\n")
+
+	fmt.Fprintf(b, "impl %s {\n", d.name)
+	fmt.Fprintf(b, "    /// The kind of the value, which is the key it is encoded under.\n")
+	fmt.Fprintf(b, "    pub fn %s(&self) -> %s {\n        match self {\n", ident(snake(d.kind)), d.kind)
+	for _, c := range d.cases {
+		fmt.Fprintf(b, "            %s::%s(_) => %s::%s,\n", d.name, c.name, d.kind, enumCaseName(c.key))
+	}
+	b.WriteString("        }\n    }\n\n")
+
+	b.WriteString("    /// Decodes the case whose key holds a non-zero value, or `None` if none does.\n")
+	b.WriteString("    pub(crate) fn from_wire_fields(o: &WireObject<'_>) -> Result<Option<Self>, WireError> {\n")
+	b.WriteString("        let mut value = None;\n")
+	for _, c := range d.cases {
+		fmt.Fprintf(b, "        o.exclusive(&mut value, %s, %s, %s::%s)?;\n", rustString(d.name), rustString(c.key), d.name, c.name)
+	}
+	b.WriteString("        Ok(value)\n    }\n\n")
+
+	b.WriteString("    /// Encodes the value under its key, unless it is zero.\n")
+	b.WriteString("    pub(crate) fn to_wire_fields(&self, o: &mut WireObjectBuilder) {\n        match self {\n")
+	for _, c := range d.cases {
+		fmt.Fprintf(b, "            %s::%s(v) => o.set_if_non_zero(%s, v),\n", d.name, c.name, rustString(c.key))
+	}
+	b.WriteString("        }\n    }\n\n")
+
+	b.WriteString("    /// Whether the value is zero, which encodes as no key at all.\n")
+	b.WriteString("    pub(crate) fn is_wire_zero(&self) -> bool {\n        match self {\n")
+	for _, c := range d.cases {
+		fmt.Fprintf(b, "            %s::%s(v) => v.is_wire_zero(),\n", d.name, c.name)
+	}
+	b.WriteString("        }\n    }\n}\n")
+}
+
 func writeStruct(b *strings.Builder, d *structDecl) {
 	b.WriteString(docComment(d.doc, ""))
 	if d.canonical {
@@ -165,6 +214,8 @@ func writeStruct(b *strings.Builder, d *structDecl) {
 			switch {
 			case f.embedded:
 				expr = fmt.Sprintf("%s::from_wire(value, ctx)?", f.typ)
+			case f.union != nil:
+				expr = fmt.Sprintf("%s::from_wire_fields(&o)?", f.typ)
 			case f.optional:
 				expr = fmt.Sprintf("o.optional(%s)?", rustString(f.key))
 			case d.canonical:
@@ -189,6 +240,8 @@ func writeStruct(b *strings.Builder, d *structDecl) {
 		switch {
 		case f.embedded:
 			fmt.Fprintf(b, "        o.embed(&self.%s);\n", f.name)
+		case f.union != nil:
+			fmt.Fprintf(b, "        if let Some(v) = &self.%s {\n            v.to_wire_fields(&mut o);\n        }\n", f.name)
 		case f.optional:
 			fmt.Fprintf(b, "        o.set_if_present(%s, &self.%s);\n", rustString(f.key), f.name)
 		case d.canonical:
@@ -203,7 +256,9 @@ func writeStruct(b *strings.Builder, d *structDecl) {
 		b.WriteString("\n    fn is_wire_zero(&self) -> bool {\n")
 		var conds []string
 		for _, f := range d.fields {
-			if f.optional {
+			if f.union != nil {
+				conds = append(conds, fmt.Sprintf("self.%s.as_ref().map_or(true, %s::is_wire_zero)", f.name, f.typ))
+			} else if f.optional {
 				conds = append(conds, "self."+f.name+".is_none()")
 			} else {
 				conds = append(conds, "self."+f.name+".is_wire_zero()")

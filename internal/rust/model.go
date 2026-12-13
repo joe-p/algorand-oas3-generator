@@ -27,6 +27,9 @@ type field struct {
 	// embedded is true for a member built from an allOf $ref, whose fields are encoded in the
 	// struct's own map, as Go encodes an embedded struct. key is empty.
 	embedded bool
+	// union is the enum of an x-algorand-exclusive property set, which this optional field holds
+	// in place of the set's properties, or nil. key is empty: each case has its own.
+	union *unionDecl
 }
 
 // structDecl is a generated struct, from a schema with properties.
@@ -65,11 +68,31 @@ type intEnumCase struct {
 	doc   string // from x-enum-descriptions
 }
 
+// unionDecl is a generated enum from x-algorand-exclusive: the properties of a protocol
+// structure of which a valid one sets at most one, such as SignedTransaction's signatures. Each
+// case holds one property's value and is encoded under that property's key.
+type unionDecl struct {
+	name string
+	doc  string
+	// kind is the string enum whose values are the cases' keys, such as SigType.
+	kind  string
+	cases []unionCase
+}
+
+// unionCase is a case of a unionDecl.
+type unionCase struct {
+	key  string // the property's key, a value of the kind enum, such as "msig"
+	name string // the Rust variant name, such as "Msig"
+	typ  string // the Rust type of the property
+	doc  string // the kind enum's x-enum-descriptions entry, or the property's description
+}
+
 type decl interface{ declName() string }
 
 func (d *structDecl) declName() string  { return d.name }
 func (d *enumDecl) declName() string    { return d.name }
 func (d *intEnumDecl) declName() string { return d.name }
+func (d *unionDecl) declName() string   { return d.name }
 
 // param is a parameter of an operation.
 type param struct {
@@ -698,12 +721,39 @@ func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical, pr
 		return nil, err
 	}
 
+	// The properties of an x-algorand-exclusive set become one field, which takes the place of
+	// the first of them in key order.
+	var union *unionDecl
+	var unionField *field
+	inUnion := map[string]bool{}
+	if ext := s.Obj("x-algorand-exclusive"); ext != nil {
+		var err error
+		if union, err = b.exclusiveKeys(ext, s, canonical, path); err != nil {
+			return nil, fmt.Errorf("x-algorand-exclusive: %w", err)
+		}
+		for _, c := range union.cases {
+			inUnion[c.key] = true
+		}
+		fieldName := ident(snake(union.name))
+		if err := addName(fieldName, "x-algorand-exclusive "+union.name); err != nil {
+			return nil, err
+		}
+		unionField = &field{name: fieldName, doc: union.doc, typ: union.name, optional: true, union: union}
+	}
+
 	sorted := make([]string, 0, len(props))
 	for key := range props {
 		sorted = append(sorted, key)
 	}
 	sort.Strings(sorted)
 	for _, key := range sorted {
+		if inUnion[key] {
+			if unionField != nil {
+				d.fields = append(d.fields, *unionField)
+				unionField = nil
+			}
+			continue
+		}
 		p, isRequired := props[key].p, props[key].required
 		goName := p.Str("x-go-name")
 		if goName == "" {
@@ -736,7 +786,90 @@ func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical, pr
 		}
 		d.fields = append(d.fields, f)
 	}
+	if union != nil {
+		if err := b.unionCases(union, s, protocol, d, path); err != nil {
+			return nil, fmt.Errorf("x-algorand-exclusive: %w", err)
+		}
+		if _, err := b.addDecl(union, "x-algorand-exclusive of "+path, protocol); err != nil {
+			return nil, err
+		}
+	}
 	return d, nil
+}
+
+// exclusiveKeys reads the x-algorand-exclusive object ext of the object schema s and returns its
+// enum, with the kind and the cases' keys set. kinds references a string enum whose values are
+// keys of s's own properties.
+func (b *builder) exclusiveKeys(ext, s *spec.Obj, canonical bool, path string) (*unionDecl, error) {
+	if !canonical {
+		// Absent means zero only in Algorand's canonical encoding.
+		return nil, fmt.Errorf("only protocol structures can have exclusive properties")
+	}
+	name := ext.Str("name")
+	if !validTypeName(name) {
+		return nil, fmt.Errorf("name %q is not a type name", name)
+	}
+	kinds := ext.Obj("kinds")
+	if kinds == nil || !strings.HasPrefix(kinds.Str("$ref"), schemaPrefix) {
+		return nil, fmt.Errorf("kinds must reference a component schema")
+	}
+	target, ok := spec.ResolvePointer(b.root, kinds.Str("$ref")).(*spec.Obj)
+	if !ok || !target.Has("enum") || target.Str("type") != "string" {
+		return nil, fmt.Errorf("kinds %s is not a string enum", kinds.Str("$ref"))
+	}
+	kind, err := b.resolve(kinds, site{path: path + ".x-algorand-exclusive", protocol: b.protocol[kinds.Str("$ref")[len(schemaPrefix):]]})
+	if err != nil {
+		return nil, fmt.Errorf("kinds: %w", err)
+	}
+	u := &unionDecl{name: name, doc: ext.Str("description"), kind: kind}
+	props := s.Obj("properties")
+	descriptions := target.Arr("x-enum-descriptions")
+	variants := map[string]string{}
+	for i, v := range target.Arr("enum") {
+		key, _ := v.(string)
+		if props == nil || props.Obj(key) == nil {
+			return nil, fmt.Errorf("kind %q is not a property", key)
+		}
+		if props.Obj(key).Get("x-nullable") == true {
+			return nil, fmt.Errorf("property %s is nullable", key)
+		}
+		variant := upperCamel(key)
+		if !validIdent(variant) {
+			return nil, fmt.Errorf("kind %q would be named %s, which is not an identifier", key, variant)
+		}
+		if prev, ok := variants[variant]; ok {
+			return nil, fmt.Errorf("kinds %q and %q would both be named %s", prev, key, variant)
+		}
+		variants[variant] = key
+		c := unionCase{key: key, name: variant, doc: propertyDoc(props.Obj(key), b.root)}
+		if i < len(descriptions) {
+			c.doc = fmt.Sprint(descriptions[i])
+		}
+		u.cases = append(u.cases, c)
+	}
+	if len(u.cases) == 0 {
+		return nil, fmt.Errorf("kinds %s has no values", kind)
+	}
+	return u, nil
+}
+
+// unionCases resolves the types of u's cases, the properties of the object schema s, as owner's
+// fields would be.
+func (b *builder) unionCases(u *unionDecl, s *spec.Obj, protocol bool, owner *structDecl, path string) error {
+	for i, c := range u.cases {
+		p := s.Obj("properties").Obj(c.key)
+		goName := p.Str("x-go-name")
+		if goName == "" {
+			goName = upperCamel(c.key)
+		}
+		st := site{owner: owner, path: path + "." + c.key, nestedName: upperCamel(goName), canonical: true, protocol: protocol}
+		typ, err := b.resolve(p, st)
+		if err != nil {
+			return fmt.Errorf("property %s: %w", c.key, err)
+		}
+		u.cases[i].typ = typ
+	}
+	return nil
 }
 
 // wireKeys returns the keys that an object schema encodes, including those of its allOf parts.
@@ -1217,9 +1350,19 @@ func checkRecursion(a *api) error {
 		}
 		state[name] = 1
 		for _, f := range all[name].fields {
-			if _, ok := all[f.typ]; ok {
-				if err := visit(f.typ, append(path, name)); err != nil {
-					return err
+			// A union holds its cases' values directly, as a field would.
+			typs := []string{f.typ}
+			if f.union != nil {
+				typs = typs[:0]
+				for _, c := range f.union.cases {
+					typs = append(typs, c.typ)
+				}
+			}
+			for _, typ := range typs {
+				if _, ok := all[typ]; ok {
+					if err := visit(typ, append(path, name)); err != nil {
+						return err
+					}
 				}
 			}
 		}

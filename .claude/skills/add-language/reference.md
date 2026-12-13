@@ -24,6 +24,7 @@ Use this as the review list for a new generator.
 - [ ] Integer map keys are decimal strings in JSON
 - [ ] Enums are open; integer enums use `x-enum-varnames` / `x-enum-descriptions`; zero case omitted
 - [ ] Enums de-duplicated by name + values, with fallback names on clash
+- [ ] `x-algorand-exclusive` property sets are one optional tagged union; zero counts as absent; more than one set fails to decode
 - [ ] Names from `x-go-name`, else Go-initialism camel case
 - [ ] Every collision is an error (types, members, params, wire keys, enum cases, shadowing, reserved names)
 - [ ] Language-specific hazards checked (Rust: recursive structs, rustdoc doctests/links, glob-import ambiguity)
@@ -158,6 +159,24 @@ multisig merging.
 - Rust enums are newtypes (`TransactionType(Cow<'static, str>)`, `OnCompletion(u64)`) with
   associated constants; an integer enum's `Display` uses the `x-enum-varnames` name.
 - Duplicate case names or values are errors.
+
+## Exclusive properties
+
+`exclusiveKeys`, `unionCases`, `writeUnion`, `WireObject::exclusive` in `wire.rs`.
+
+- `x-algorand-exclusive` on a protocol structure (`SignedTransaction`) names properties of which a
+  valid structure sets at most one. `kinds` is a `$ref` to a string enum (`SigType`) whose values
+  are the properties' keys, in case order, and whose `x-enum-descriptions` document the cases;
+  `name` names the union type and, in snake case, its field; `description` documents both.
+- The properties become one optional field holding the union, placed where the first of them
+  would be in key order. Each case holds the property's type and is encoded under its key.
+- Decoding: a property absent or holding its zero value is not set; a second set property is an
+  error naming its key. Encoding writes the case's key unless its value is zero, and the field is
+  zero when it is `None` or its case's value is zero.
+- The union offers the kind of its case (`Signature::sig_type`), so the kinds enum is in the
+  protocol module: `referencedSchemas` follows the `$ref` inside the extension.
+- Only canonical structures may have it, a kind that is not a property or is nullable is an error,
+  and `checkRecursion` follows the cases' types, since a union holds them without indirection.
 
 ## Names
 

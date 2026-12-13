@@ -3,7 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 #[allow(unused_imports)]
-use algorand_protocol::*;
+use crate::runtime::*;
 
 /// The kind of signature that authorizes an account's transactions.
 ///

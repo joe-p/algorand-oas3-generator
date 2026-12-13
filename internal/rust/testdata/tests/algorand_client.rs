@@ -145,7 +145,7 @@ mod canonical_models {
         key("type", &[[0xa3].as_slice(), b"pay"].concat());
         assert_eq!(txn.encode(WireFormat::Msgpack), expected);
 
-        let stxn = SignedTransaction { signature: Bytes(vec![9; 64]), transaction: txn, ..Default::default() };
+        let stxn = SignedTransaction { signature: Some(Signature::Sig(Bytes(vec![9; 64]))), transaction: txn, ..Default::default() };
         assert_eq!(SignedTransaction::decode(&stxn.encode(WireFormat::Msgpack), WireFormat::Msgpack).unwrap(), stxn);
         // In JSON, addresses are strings and byte arrays are base64.
         let json = WireValue::from_json(&stxn.encode(WireFormat::Json)).unwrap();
@@ -164,7 +164,7 @@ mod canonical_models {
             ..Default::default()
         };
         let in_block = SignedTransactionInBlock {
-            signed_transaction: SignedTransaction { signature: Bytes(vec![9; 64]), transaction: txn, ..Default::default() },
+            signed_transaction: SignedTransaction { signature: Some(Signature::Sig(Bytes(vec![9; 64]))), transaction: txn, ..Default::default() },
             apply_data: ApplyData { sender_rewards: 3, ..Default::default() },
             has_genesis_id: true,
             ..Default::default()
@@ -181,6 +181,33 @@ mod canonical_models {
         }
         assert!(SignedTransactionInBlock::default().is_wire_zero());
         assert_eq!(SignedTransactionInBlock::default().encode(WireFormat::Msgpack), vec![0x80]);
+    }
+
+    #[test]
+    fn signed_transaction_has_at_most_one_signature() {
+        let txn = Transaction { sender: address(1), r#type: TransactionType::PAY, ..Default::default() };
+        let msig = MultisigSignature { version: 1, threshold: 1, ..Default::default() };
+        let stxn = SignedTransaction { signature: Some(Signature::Msig(msig)), transaction: txn, ..Default::default() };
+        assert_eq!(stxn.signature.as_ref().unwrap().sig_type(), SigType::MSIG);
+        let WireValue::Map(mut entries) = WireValue::from_msgpack(&stxn.encode(WireFormat::Msgpack)).unwrap() else {
+            panic!("not a map");
+        };
+        let keys: Vec<_> = entries.iter().map(|(k, _)| k.clone()).collect();
+        assert_eq!(keys, vec![WireValue::String("msig".into()), WireValue::String("txn".into())]);
+        for format in [WireFormat::Msgpack, WireFormat::Json] {
+            assert_eq!(SignedTransaction::decode(&stxn.encode(format), format).unwrap(), stxn);
+        }
+
+        // A second signature makes the transaction invalid, so it fails to decode.
+        entries.push((WireValue::String("sig".into()), WireValue::Bytes(vec![9; 64])));
+        let err = SignedTransaction::decode(&WireValue::Map(entries).to_msgpack(), WireFormat::Msgpack).unwrap_err();
+        assert_eq!(err.path, vec!["SignedTransaction".to_owned(), "msig".to_owned()]);
+
+        // A signature field holding its zero value is no signature, as Algorand's canonical
+        // encoding omits zero values. A state proof transaction has none.
+        let unsigned = SignedTransaction::decode(br#"{"sig":"","txn":{"type":"stpf"}}"#, WireFormat::Json).unwrap();
+        assert_eq!(unsigned.signature, None);
+        assert_eq!(unsigned.encode(WireFormat::Json), br#"{"txn":{"type":"stpf"}}"#.to_vec());
     }
 
     #[test]

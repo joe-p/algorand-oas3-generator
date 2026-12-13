@@ -184,6 +184,18 @@ document itself (`model.go`) instead of using `spec.API`:
   and `OnCompletion(u64)` with `OnCompletion::NO_OP`. An integer enum takes its
   value names from `x-enum-varnames`, which its `Display` uses, and their
   documentation from `x-enum-descriptions`.
+- **Exclusive properties**: properties of which a valid protocol structure
+  sets at most one, which the spec marks with `x-algorand-exclusive`, are one
+  `Option` holding an enum with a case per property. `SignedTransaction` has
+  `signature: Option<Signature>`, with `Signature::Sig`, `Msig`, `Lsig`, and
+  `Pqsig`, in place of its `sig`, `msig`, `lsig`, and `pqsig` fields. The
+  cases come from the string enum that `kinds` references, `SigType`, whose
+  values are the properties' keys and whose `x-enum-descriptions` document the
+  cases, and `Signature::sig_type` returns the case's `SigType`. A property
+  holding its zero value counts as absent, and decoding a structure with more
+  than one of them is an error, since a node rejects it. The legacy
+  generators ignore the extension, since `SignedTransaction` is opaque to
+  them.
 - **Clients**: `AlgodClient` and `IndexerClient` have one `async fn` per
   operation returning `Result<T, Error>`. Path parameters and other required
   parameters are arguments. The optional ones are fields of a generated

@@ -304,6 +304,29 @@ impl<'a> WireObject<'a> {
     pub fn or_zero<T: Wire + Default>(&self, key: &str) -> Result<T, WireError> {
         Ok(self.optional(key)?.unwrap_or_default())
     }
+
+    /// Decodes a field of a protocol structure that belongs to a set of which at most one may be
+    /// set, such as a signed transaction's signatures. Unless the field is absent or holds its
+    /// zero value, it is stored in `slot` as `variant`; if another field of the set named `group`
+    /// is already there, that is an error.
+    pub fn exclusive<T: Wire + Default, E>(
+        &self,
+        slot: &mut Option<E>,
+        group: &str,
+        key: &str,
+        variant: fn(T) -> E,
+    ) -> Result<(), WireError> {
+        let value: T = self.or_zero(key)?;
+        if value.is_wire_zero() {
+            return Ok(());
+        }
+        if slot.is_some() {
+            let message = format!("only one {} field may be set", group);
+            return Err(WireError::new(message).prefixed(key).prefixed(self.type_name));
+        }
+        *slot = Some(variant(value));
+        Ok(())
+    }
 }
 
 /// Builds a model's map, for the model's generated encoder.
