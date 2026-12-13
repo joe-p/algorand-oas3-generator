@@ -313,7 +313,7 @@ func TestExclusive(t *testing.T) {
 		t.Errorf("Good fields = %v, want %v", got, want)
 	}
 	u, ok := b.api.decls["Auth"].(*unionDecl)
-	if !ok || u.kind != "Kind" || len(u.cases) != 2 || u.cases[0] != (unionCase{"a", "A", "Bytes", "A."}) || u.cases[1].typ != "Inner" {
+	if !ok || u.kind != "Kind" || len(u.cases) != 2 || u.cases[0] != (unionCase{"a", "A", "A", "Bytes", "A."}) || u.cases[1].typ != "Inner" {
 		t.Errorf("Auth = %+v", u)
 	}
 

@@ -48,6 +48,8 @@ type enumDecl struct {
 	name   string
 	doc    string
 	values []string
+	// consts names each value's constant, from x-enum-varnames or the value itself.
+	consts []string
 	// docs documents each value, from x-enum-descriptions, or is empty.
 	docs []string
 }
@@ -83,8 +85,10 @@ type unionDecl struct {
 type unionCase struct {
 	key  string // the property's key, a value of the kind enum, such as "msig"
 	name string // the Rust variant name, such as "Msig"
-	typ  string // the Rust type of the property
-	doc  string // the kind enum's x-enum-descriptions entry, or the property's description
+	// kindConst is the kind enum's constant for key, such as "MSIG".
+	kindConst string
+	typ       string // the Rust type of the property
+	doc       string // the kind enum's x-enum-descriptions entry, or the property's description
 }
 
 type decl interface{ declName() string }
@@ -823,7 +827,7 @@ func (b *builder) exclusiveKeys(ext, s *spec.Obj, canonical bool, path string) (
 	}
 	u := &unionDecl{name: name, doc: ext.Str("description"), kind: kind}
 	props := s.Obj("properties")
-	descriptions := target.Arr("x-enum-descriptions")
+	descriptions, varnames := target.Arr("x-enum-descriptions"), target.Arr("x-enum-varnames")
 	variants := map[string]string{}
 	for i, v := range target.Arr("enum") {
 		key, _ := v.(string)
@@ -833,7 +837,12 @@ func (b *builder) exclusiveKeys(ext, s *spec.Obj, canonical bool, path string) (
 		if props.Obj(key).Get("x-nullable") == true {
 			return nil, fmt.Errorf("property %s is nullable", key)
 		}
-		variant := upperCamel(key)
+		// The kind's name in x-enum-varnames, already checked by enum, or else its value.
+		named := key
+		if i < len(varnames) {
+			named = fmt.Sprint(varnames[i])
+		}
+		variant := upperCamel(named)
 		if !validIdent(variant) {
 			return nil, fmt.Errorf("kind %q would be named %s, which is not an identifier", key, variant)
 		}
@@ -841,7 +850,7 @@ func (b *builder) exclusiveKeys(ext, s *spec.Obj, canonical bool, path string) (
 			return nil, fmt.Errorf("kinds %q and %q would both be named %s", prev, key, variant)
 		}
 		variants[variant] = key
-		c := unionCase{key: key, name: variant, doc: propertyDoc(props.Obj(key), b.root)}
+		c := unionCase{key: key, name: variant, kindConst: enumCaseName(named), doc: propertyDoc(props.Obj(key), b.root)}
 		if i < len(descriptions) {
 			c.doc = fmt.Sprint(descriptions[i])
 		}
@@ -916,16 +925,27 @@ func propertyDoc(p *spec.Obj, root *spec.Obj) string {
 // enum declares a top-level enum, in the protocol crate if protocol is true, and returns its
 // name. Enums with the same name and values, such as a property's and a parameter's, are one
 // declaration. An enum whose name is taken by a different one is named fallback instead, if
-// fallback is not empty. x-enum-descriptions documents its values.
+// fallback is not empty. x-enum-descriptions documents its values, and x-enum-varnames, if
+// present, names their constants.
 func (b *builder) enum(name, fallback string, s *spec.Obj, protocol bool) (string, error) {
 	d := &enumDecl{name: name, doc: s.Str("description")}
 	seen := map[string]string{}
-	for _, v := range s.Arr("enum") {
+	varnames := s.Arr("x-enum-varnames")
+	if len(varnames) != 0 && len(varnames) != len(s.Arr("enum")) {
+		return "", fmt.Errorf("x-enum-varnames has %d entries for %d values", len(varnames), len(s.Arr("enum")))
+	}
+	for i, v := range s.Arr("enum") {
 		str, ok := v.(string)
 		if !ok {
 			return "", fmt.Errorf("enum value %v is not a string", v)
 		}
-		c := enumCaseName(str)
+		constName := str
+		if len(varnames) != 0 {
+			if constName, ok = varnames[i].(string); !ok || constName == "" {
+				return "", fmt.Errorf("x-enum-varnames entry %v is not a name", varnames[i])
+			}
+		}
+		c := enumCaseName(constName)
 		if !validIdent(c) {
 			return "", fmt.Errorf("enum value %q would be named %s, which is not an identifier", str, c)
 		}
@@ -934,6 +954,7 @@ func (b *builder) enum(name, fallback string, s *spec.Obj, protocol bool) (strin
 		}
 		seen[c] = str
 		d.values = append(d.values, str)
+		d.consts = append(d.consts, c)
 	}
 	docs := s.Arr("x-enum-descriptions")
 	if len(docs) != 0 && len(docs) != len(d.values) {
@@ -943,6 +964,9 @@ func (b *builder) enum(name, fallback string, s *spec.Obj, protocol bool) (strin
 		d.docs = append(d.docs, fmt.Sprint(doc))
 	}
 	source := "enum (" + strings.Join(d.values, ", ") + ")"
+	if len(varnames) != 0 {
+		source = "enum (" + strings.Join(d.consts, ", ") + " = " + strings.Join(d.values, ", ") + ")"
+	}
 	if prev, ok := b.sources[name]; (ok && prev != source || !validTypeName(name)) && fallback != "" {
 		d.name = fallback
 	}

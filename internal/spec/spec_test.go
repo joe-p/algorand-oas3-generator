@@ -195,6 +195,34 @@ func TestInlinedEnumSchemas(t *testing.T) {
 	}
 }
 
+// TestUnreachableEnumSchemas checks that only the enum schemas that an included operation reaches
+// are generated, so that one used only inside a schema with x-algorand-format is left out.
+func TestUnreachableEnumSchemas(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "spec.json")
+	src := `{"openapi": "3.1.0",
+  "paths": {"/x": {"get": {"operationId": "GetX", "responses": {"200": {"description": "",
+    "content": {"application/json": {"schema": {"$ref": "#/components/schemas/X"}}}}}}}},
+  "components": {"schemas": {
+    "Used": {"enum": ["a"], "type": "string"},
+    "Hidden": {"enum": ["b"], "type": "string"},
+    "Opaque": {"type": "object", "x-algorand-format": "Opaque", "properties": {"h": {"$ref": "#/components/schemas/Hidden"}}},
+    "X": {"type": "object", "properties": {"u": {"$ref": "#/components/schemas/Used"}, "o": {"$ref": "#/components/schemas/Opaque"}}}}}}`
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	api, err := Load(path, Compat{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range api.EnumSchemas {
+		names = append(names, e.PropertyName)
+	}
+	if len(names) != 1 || names[0] != "Used" {
+		t.Errorf("enum schemas = %v, want [Used]", names)
+	}
+}
+
 // loadWithProperty parses a spec whose only model, X, has the property prop (a JSON schema).
 func loadWithProperty(t *testing.T, prop string) error {
 	t.Helper()

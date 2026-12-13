@@ -183,7 +183,9 @@ document itself (`model.go`) instead of using `spec.API`:
   constants: `TransactionType(Cow<'static, str>)` with `TransactionType::PAY`,
   and `OnCompletion(u64)` with `OnCompletion::NO_OP`. An integer enum takes its
   value names from `x-enum-varnames`, which its `Display` uses, and their
-  documentation from `x-enum-descriptions`.
+  documentation from `x-enum-descriptions`. A string enum's constants are
+  named after its values, or after its `x-enum-varnames` if it has them
+  (`ResourceRefType::ADDRESS` for `"d"`).
 - **Exclusive properties**: properties of which a valid protocol structure
   sets at most one, which the spec marks with `x-algorand-exclusive`, are one
   `Option` holding an enum with a case per property. `SignedTransaction` has
@@ -193,7 +195,12 @@ document itself (`model.go`) instead of using `spec.API`:
   values are the properties' keys and whose `x-enum-descriptions` document the
   cases, and `Signature::sig_type` returns the case's `SigType`. A property
   holding its zero value counts as absent, and decoding a structure with more
-  than one of them is an error, since a node rejects it. The legacy
+  than one of them is an error, since a node rejects it. `LogicSignature` has
+  `delegation: Option<Delegation>` (`Sig`, `Msig`, `Lmsig`, `Pqsig`; `None` for
+  a contract account), and `ResourceRef` has `resource: Option<Resource>`
+  (`Address`, `Asset`, `App`, `Holding`, `Locals`, `Box`; `None` for an entry
+  that adds box quota), whose cases `ResourceRefType`'s `x-enum-varnames` name,
+  since its keys are single letters. The legacy
   generators ignore the extension, since `SignedTransaction` is opaque to
   them.
 - **Clients**: `AlgodClient` and `IndexerClient` have one `async fn` per

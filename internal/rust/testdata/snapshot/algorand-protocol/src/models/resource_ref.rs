@@ -11,50 +11,27 @@ use crate::runtime::*;
 /// value, its `Default`, and fields holding their zero values are omitted when encoding.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ResourceRef {
-    /// Reference to an application box in canonical wire encoding.
-    pub r#box: BoxRef,
-    /// Account address.
-    pub address: Address,
-    /// Reference to an account's asset holding by access-list indices.
-    pub holding: HoldingRef,
-    /// Reference to an account's local state for an application by access-list indices.
-    pub locals: LocalsRef,
-    /// Application index.
-    pub app: u64,
-    /// Asset index.
-    pub asset: u64,
+    /// The resource that the entry references. An entry references at most one; an empty entry adds box quota.
+    pub resource: Option<Resource>,
 }
 
 impl Wire for ResourceRef {
     fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
         let o = WireObject::new(value, ctx, "ResourceRef")?;
         Ok(ResourceRef {
-            r#box: o.or_zero("b")?,
-            address: o.or_zero("d")?,
-            holding: o.or_zero("h")?,
-            locals: o.or_zero("l")?,
-            app: o.or_zero("p")?,
-            asset: o.or_zero("s")?,
+            resource: Resource::from_wire_fields(&o)?,
         })
     }
 
     fn to_wire(&self, ctx: WireContext) -> WireValue {
         let mut o = WireObjectBuilder::new(ctx.model(true));
-        o.set_if_non_zero("b", &self.r#box);
-        o.set_if_non_zero("d", &self.address);
-        o.set_if_non_zero("h", &self.holding);
-        o.set_if_non_zero("l", &self.locals);
-        o.set_if_non_zero("p", &self.app);
-        o.set_if_non_zero("s", &self.asset);
+        if let Some(v) = &self.resource {
+            v.to_wire_fields(&mut o);
+        }
         o.finish()
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.r#box.is_wire_zero()
-            && self.address.is_wire_zero()
-            && self.holding.is_wire_zero()
-            && self.locals.is_wire_zero()
-            && self.app.is_wire_zero()
-            && self.asset.is_wire_zero()
+        self.resource.as_ref().map_or(true, Resource::is_wire_zero)
     }
 }

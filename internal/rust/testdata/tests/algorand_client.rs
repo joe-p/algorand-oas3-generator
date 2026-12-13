@@ -211,6 +211,53 @@ mod canonical_models {
     }
 
     #[test]
+    fn access_entries_reference_at_most_one_resource() {
+        // An empty entry is valid: it adds box quota.
+        let holding = Resource::Holding(HoldingRef { address: 1, asset: 2 });
+        assert_eq!(holding.resource_ref_type(), ResourceRefType::HOLDING);
+        let access = vec![
+            ResourceRef { resource: Some(Resource::Address(address(3))) },
+            ResourceRef { resource: Some(Resource::Asset(7)) },
+            ResourceRef { resource: Some(holding) },
+            ResourceRef::default(),
+        ];
+        let txn = Transaction { access, r#type: TransactionType::APPL, ..Default::default() };
+        for format in [WireFormat::Msgpack, WireFormat::Json] {
+            assert_eq!(Transaction::decode(&txn.encode(format), format).unwrap(), txn);
+        }
+        let json = WireValue::from_json(&txn.encode(WireFormat::Json)).unwrap();
+        let Some(WireValue::Array(entries)) = json.get("al") else {
+            panic!("no access list");
+        };
+        assert_eq!(entries[1], WireValue::Map(vec![(WireValue::String("s".into()), WireValue::integer(7))]));
+
+        let err = ResourceRef::decode(br#"{"p":1,"s":2}"#, WireFormat::Json).unwrap_err();
+        assert_eq!(err.path, vec!["ResourceRef".to_owned(), "p".to_owned()]);
+    }
+
+    #[test]
+    fn logic_signatures_have_at_most_one_delegation() {
+        // Without a delegation, the program is a contract account.
+        let contract = LogicSignature { logic: Bytes(vec![1, 32, 1, 1, 34]), ..Default::default() };
+        let msig = MultisigSignature { version: 1, threshold: 1, ..Default::default() };
+        let delegated = LogicSignature { delegation: Some(Delegation::Lmsig(msig)), ..contract.clone() };
+        assert_eq!(delegated.delegation.as_ref().unwrap().logic_sig_delegation_type(), LogicSigDelegationType::LMSIG);
+        for lsig in [&contract, &delegated] {
+            for format in [WireFormat::Msgpack, WireFormat::Json] {
+                assert_eq!(&LogicSignature::decode(&lsig.encode(format), format).unwrap(), lsig);
+            }
+        }
+        let WireValue::Map(entries) = WireValue::from_msgpack(&delegated.encode(WireFormat::Msgpack)).unwrap() else {
+            panic!("not a map");
+        };
+        let keys: Vec<_> = entries.iter().map(|(k, _)| k.clone()).collect();
+        assert_eq!(keys, vec![WireValue::String("l".into()), WireValue::String("lmsig".into())]);
+
+        let err = LogicSignature::decode(br#"{"l":"AQ==","sig":"CQ==","pqsig":{"slt":1}}"#, WireFormat::Json).unwrap_err();
+        assert_eq!(err.path, vec!["LogicSignature".to_owned(), "pqsig".to_owned()]);
+    }
+
+    #[test]
     fn absent_fields_decode_as_zero() {
         let txn = Transaction::decode(br#"{"type":"pay"}"#, WireFormat::Json).unwrap();
         assert_eq!(txn.amount, 0);

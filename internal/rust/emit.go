@@ -106,7 +106,7 @@ func writeEnum(b *strings.Builder, d *enumDecl) {
 		if i < len(d.docs) {
 			b.WriteString(docComment(d.docs[i], "    "))
 		}
-		fmt.Fprintf(b, "    pub const %s: %s = %s(%s::Borrowed(%s));\n", enumCaseName(v), d.name, d.name, cow, rustString(v))
+		fmt.Fprintf(b, "    pub const %s: %s = %s(%s::Borrowed(%s));\n", d.consts[i], d.name, d.name, cow, rustString(v))
 	}
 	if len(d.values) > 0 {
 		b.WriteString("\n")
@@ -146,7 +146,7 @@ func writeUnion(b *strings.Builder, d *unionDecl) {
 	fmt.Fprintf(b, "    /// The kind of the value, which is the key it is encoded under.\n")
 	fmt.Fprintf(b, "    pub fn %s(&self) -> %s {\n        match self {\n", ident(snake(d.kind)), d.kind)
 	for _, c := range d.cases {
-		fmt.Fprintf(b, "            %s::%s(_) => %s::%s,\n", d.name, c.name, d.kind, enumCaseName(c.key))
+		fmt.Fprintf(b, "            %s::%s(_) => %s::%s,\n", d.name, c.name, d.kind, c.kindConst)
 	}
 	b.WriteString("        }\n    }\n\n")
 

@@ -22,7 +22,7 @@ Use this as the review list for a new generator.
 - [ ] `x-algorand-format` Address / BlockHash / Digest / base64 mapped; `x-algorand-lossy-json` → byte string
 - [ ] `x-algorand-key-format` mapped; required for maps in canonical structures
 - [ ] Integer map keys are decimal strings in JSON
-- [ ] Enums are open; integer enums use `x-enum-varnames` / `x-enum-descriptions`; zero case omitted
+- [ ] Enums are open; integer enums use `x-enum-varnames` / `x-enum-descriptions`; string enums use `x-enum-varnames` when present; zero case omitted
 - [ ] Enums de-duplicated by name + values, with fallback names on clash
 - [ ] `x-algorand-exclusive` property sets are one optional tagged union; zero counts as absent; more than one set fails to decode
 - [ ] Names from `x-go-name`, else Go-initialism camel case
@@ -147,7 +147,8 @@ multisig merging.
 `enum`, `intEnum`, `enumCaseName`, `writeEnum`, `writeIntEnum`.
 
 - Open: unknown values decode and round-trip.
-- String enums have zero value `""`. Integer enums take case names from `x-enum-varnames` (one per
+- String enums have zero value `""`. Their constants are named after `x-enum-varnames` when present
+  (`ResourceRefType::ADDRESS` for `"d"`), else after the values. Integer enums take case names from `x-enum-varnames` (one per
   value, required) and docs from `x-enum-descriptions` (optional, same length). Their zero value
   is the case whose value is 0 (`OnCompletion.NoOp`), so that case is omitted in canonical encoding.
 - Enums are top-level declarations. Two with the same name and values are one declaration. On a
@@ -164,10 +165,12 @@ multisig merging.
 
 `exclusiveKeys`, `unionCases`, `writeUnion`, `WireObject::exclusive` in `wire.rs`.
 
-- `x-algorand-exclusive` on a protocol structure (`SignedTransaction`) names properties of which a
-  valid structure sets at most one. `kinds` is a `$ref` to a string enum (`SigType`) whose values
-  are the properties' keys, in case order, and whose `x-enum-descriptions` document the cases;
-  `name` names the union type and, in snake case, its field; `description` documents both.
+- `x-algorand-exclusive` on a protocol structure (`SignedTransaction`, `LogicSignature`,
+  `ResourceRef`) names properties of which a valid structure sets at most one. `kinds` is a `$ref`
+  to a string enum (`SigType`, `LogicSigDelegationType`, `ResourceRefType`) whose values are the
+  properties' keys, in case order, whose `x-enum-descriptions` document the cases, and whose
+  `x-enum-varnames`, if present, name them (`ResourceRefType`'s keys are single letters); `name`
+  names the union type and, in snake case, its field; `description` documents both.
 - The properties become one optional field holding the union, placed where the first of them
   would be in key order. Each case holds the property's type and is encoded under its key.
 - Decoding: a property absent or holding its zero value is not set; a second set property is an

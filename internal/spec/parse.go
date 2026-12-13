@@ -69,8 +69,8 @@ type API struct {
 	Models  []StructDef
 	Queries []QueryDef
 	// EnumSchemas describes the component schemas, in name order, that are enums or arrays of
-	// enums, named by their schema names. Tagged schemas are left out; reachability is not
-	// considered.
+	// enums, named by their schema names. Tagged schemas and schemas that no included
+	// operation reaches are left out.
 	EnumSchemas []TypeDef
 }
 
@@ -92,7 +92,10 @@ func parse(root *Obj, compat Compat) (*API, error) {
 	schemas := root.Obj("components").Obj("schemas")
 	for _, name := range sortedKeys(schemas) {
 		s := schemas.Obj(name)
-		if !hasIgnoredTag(s) && (s.Has("enum") || s.Obj("items").Has("enum")) {
+		// Like models, enums are generated only when an included operation reaches them, so that
+		// an enum used only inside a schema with x-algorand-format, such as ResourceRefType, is
+		// left out.
+		if reachable[schemaRefPrefix+name] && !hasIgnoredTag(s) && (s.Has("enum") || s.Obj("items").Has("enum")) {
 			td, err := p.getType(s, name, false, false)
 			if err != nil {
 				return nil, fmt.Errorf("schema %s: %w", name, err)

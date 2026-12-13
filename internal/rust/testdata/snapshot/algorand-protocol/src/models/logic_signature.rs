@@ -15,14 +15,8 @@ pub struct LogicSignature {
     pub args: Vec<Bytes>,
     /// TEAL program bytecode.
     pub logic: Bytes,
-    /// Multisig signature structure.
-    pub logic_multisig: MultisigSignature,
-    /// Multisig signature structure.
-    pub multisig: MultisigSignature,
-    /// Salted-key (post-quantum or hashed-key) signature structure.
-    pub salted_key_sig: SaltedKeySignature,
-    /// Ed25519 signature delegating authority to the program.
-    pub signature: Bytes,
+    /// The signature that delegates the authority of the account that signed it to the program, if any. A LogicSig carries at most one; without one, the program is the account, whose address is the program's hash.
+    pub delegation: Option<Delegation>,
 }
 
 impl Wire for LogicSignature {
@@ -31,10 +25,7 @@ impl Wire for LogicSignature {
         Ok(LogicSignature {
             args: o.or_zero("arg")?,
             logic: o.or_zero("l")?,
-            logic_multisig: o.or_zero("lmsig")?,
-            multisig: o.or_zero("msig")?,
-            salted_key_sig: o.or_zero("pqsig")?,
-            signature: o.or_zero("sig")?,
+            delegation: Delegation::from_wire_fields(&o)?,
         })
     }
 
@@ -42,19 +33,15 @@ impl Wire for LogicSignature {
         let mut o = WireObjectBuilder::new(ctx.model(true));
         o.set_if_non_zero("arg", &self.args);
         o.set_if_non_zero("l", &self.logic);
-        o.set_if_non_zero("lmsig", &self.logic_multisig);
-        o.set_if_non_zero("msig", &self.multisig);
-        o.set_if_non_zero("pqsig", &self.salted_key_sig);
-        o.set_if_non_zero("sig", &self.signature);
+        if let Some(v) = &self.delegation {
+            v.to_wire_fields(&mut o);
+        }
         o.finish()
     }
 
     fn is_wire_zero(&self) -> bool {
         self.args.is_wire_zero()
             && self.logic.is_wire_zero()
-            && self.logic_multisig.is_wire_zero()
-            && self.multisig.is_wire_zero()
-            && self.salted_key_sig.is_wire_zero()
-            && self.signature.is_wire_zero()
+            && self.delegation.as_ref().map_or(true, Delegation::is_wire_zero)
     }
 }
