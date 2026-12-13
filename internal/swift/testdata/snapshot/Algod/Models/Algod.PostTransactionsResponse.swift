@@ -3,24 +3,25 @@
 import Foundation
 
 extension Algod {
-    /// ok
-    public struct RawTransactionResponse: Hashable, Sendable, WireConvertible {
-        public var txId: String?
+    /// Transaction ID of the submission.
+    public struct PostTransactionsResponse: Hashable, Sendable, WireConvertible {
+        /// encoding of the transaction hash.
+        public var txId: String
 
         public init(
-            txId: String? = nil
+            txId: String
         ) {
             self.txId = txId
         }
 
         public init(wire: WireValue, context: WireContext) throws {
-            let o = try WireObject(wire, context: context, type: "RawTransactionResponse")
-            self.txId = try o.optional("txId")
+            let o = try WireObject(wire, context: context, type: "PostTransactionsResponse")
+            self.txId = try o.required("txId")
         }
 
         public func wire(context: WireContext) -> WireValue {
             var o = WireObjectBuilder(context: context.model(canonical: false))
-            o.setIfPresent("txId", txId)
+            o.set("txId", txId)
             return o.value
         }
     }

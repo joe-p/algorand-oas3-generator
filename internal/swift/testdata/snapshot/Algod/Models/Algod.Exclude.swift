@@ -12,5 +12,7 @@ extension Algod {
 
         public static let all = Exclude(rawValue: "all")
         public static let noneValue = Exclude(rawValue: "none")
+        public static let createdAppsParams = Exclude(rawValue: "created-apps-params")
+        public static let createdAssetsParams = Exclude(rawValue: "created-assets-params")
     }
 }

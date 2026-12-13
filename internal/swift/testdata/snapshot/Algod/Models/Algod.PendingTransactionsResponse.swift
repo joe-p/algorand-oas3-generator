@@ -3,11 +3,11 @@
 import Foundation
 
 extension Algod {
-    /// A potentially truncated list of transactions.
+    /// A potentially truncated list of transactions currently in the node's transaction pool. You can compute whether or not the list is truncated if the number of elements in the **top-transactions** array is fewer than **total-transactions**.
     public struct PendingTransactionsResponse: Hashable, Sendable, WireConvertible {
-        /// an array of signed transaction objects
+        /// An array of signed transaction objects.
         public var topTransactions: [SignedTransaction]
-        /// total number of transactions in the pool
+        /// Total number of transactions in the pool.
         public var totalTransactions: UInt64
 
         public init(

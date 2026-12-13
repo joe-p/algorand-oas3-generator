@@ -35,22 +35,7 @@ var runtimeFS embed.FS
 // Package.swift if sdkDir has none.
 func Generate(sdkDir, algodSpec, indexerSpec string) error {
 	// Parse every spec before touching the output directory.
-	var apis []*api
-	for _, in := range []struct {
-		path   string
-		compat spec.Compat
-	}{{algodSpec, spec.AlgodNoLegacy}, {indexerSpec, spec.IndexerNoLegacy}} {
-		doc, err := spec.LoadDocument(in.path, in.compat)
-		if err != nil {
-			return err
-		}
-		a, err := buildAPI(doc, in.compat)
-		if err != nil {
-			return fmt.Errorf("%s: %w", in.path, err)
-		}
-		apis = append(apis, a)
-	}
-	files, err := generateFiles(apis)
+	files, err := generateSpecs(algodSpec, indexerSpec)
 	if err != nil {
 		return err
 	}
@@ -75,6 +60,27 @@ func Generate(sdkDir, algodSpec, indexerSpec string) error {
 		return os.WriteFile(manifest, []byte(packageManifest), 0o644)
 	}
 	return nil
+}
+
+// generateSpecs parses the algod and indexer specs and returns the generated files, keyed by
+// their paths relative to the module's source directory.
+func generateSpecs(algodSpec, indexerSpec string) (map[string]string, error) {
+	var apis []*api
+	for _, in := range []struct {
+		path   string
+		compat spec.Compat
+	}{{algodSpec, spec.AlgodNoLegacy}, {indexerSpec, spec.IndexerNoLegacy}} {
+		doc, err := spec.LoadDocument(in.path, in.compat)
+		if err != nil {
+			return nil, err
+		}
+		a, err := buildAPI(doc, in.compat)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", in.path, err)
+		}
+		apis = append(apis, a)
+	}
+	return generateFiles(apis)
 }
 
 // packageManifest is the Package.swift written into an SDK directory that has none.

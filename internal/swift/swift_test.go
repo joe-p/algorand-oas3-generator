@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/joe-p/algorand-oas3-generator/internal/snapshot"
-	"github.com/joe-p/algorand-oas3-generator/internal/spec"
 )
 
 var swiftBuild = flag.Bool("swift", false, "build the Swift package generated from the specs in sources/ and run its tests")
@@ -42,20 +41,27 @@ func TestNames(t *testing.T) {
 	}
 }
 
-// generateTestSpec generates the files for the test spec, without the runtime files, which are
-// copied verbatim.
-func generateTestSpec(t *testing.T, name string) map[string]string {
+// sourceSpecs returns the paths of the algod and indexer specs in the sources/ submodules,
+// failing the test when the submodules are not checked out.
+func sourceSpecs(t *testing.T) (algod, indexer string) {
 	t.Helper()
-	compat := spec.AlgodNoLegacy
-	doc, err := spec.LoadDocument(snapshot.Spec(name), compat)
-	if err != nil {
-		t.Fatal(err)
+	_, file, _, _ := runtime.Caller(0)
+	repo := filepath.Join(filepath.Dir(file), "..", "..")
+	algod = filepath.Join(repo, "sources", "go-algorand", "daemon", "algod", "api", "algod.oas3.yml")
+	indexer = filepath.Join(repo, "sources", "indexer", "api", "indexer.oas2.json")
+	for _, path := range []string{algod, indexer} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("%v; run git submodule update --init sources/go-algorand sources/indexer", err)
+		}
 	}
-	a, err := buildAPI(doc, compat)
-	if err != nil {
-		t.Fatal(err)
-	}
-	files, err := generateFiles([]*api{a})
+	return algod, indexer
+}
+
+// TestSnapshot checks the code generated from the algod and indexer specs in sources/ against
+// testdata/snapshot. The runtime files are copied verbatim, so they are left out.
+func TestSnapshot(t *testing.T) {
+	algod, indexer := sourceSpecs(t)
+	files, err := generateSpecs(algod, indexer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,27 +70,17 @@ func generateTestSpec(t *testing.T, name string) map[string]string {
 			delete(files, rel)
 		}
 	}
-	return files
-}
-
-// TestSnapshot checks the code generated for api.oas3.json against testdata/snapshot. The
-// Swagger 2.0 form of the spec is not compared, because the conversion drops x-go-name and the
-// msgpack media types.
-func TestSnapshot(t *testing.T) {
-	snapshot.Check(t, "api.oas3.json", generateTestSpec(t, "api.oas3.json"))
+	snapshot.Check(t, "sources", files)
 }
 
 // TestSwiftBuild generates the package from the algod and indexer specs in sources/, builds it,
-// and runs the Swift tests in testdata/SwiftTests. It needs the sources submodules and a Swift
-// toolchain, so it runs only with -swift.
+// and runs the Swift tests in testdata/SwiftTests. It needs a Swift toolchain, so it runs only
+// with -swift.
 func TestSwiftBuild(t *testing.T) {
 	if !*swiftBuild {
 		t.Skip("run with -swift to build the generated Swift package")
 	}
-	_, file, _, _ := runtime.Caller(0)
-	repo := filepath.Join(filepath.Dir(file), "..", "..")
-	algod := filepath.Join(repo, "sources", "go-algorand", "daemon", "algod", "api", "algod.oas3.yml")
-	indexer := filepath.Join(repo, "sources", "indexer", "api", "indexer.oas2.json")
+	algod, indexer := sourceSpecs(t)
 
 	dir := t.TempDir()
 	if err := Generate(dir, algod, indexer); err != nil {

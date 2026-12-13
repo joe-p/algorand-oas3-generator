@@ -3,7 +3,10 @@
 import Foundation
 
 extension Algod {
-    /// delegation status
+    /// [onl] delegation status of the account's MicroAlgos
+    /// * Offline - indicates that the associated account is delegated.
+    /// *  Online  - indicates that the associated account used as part of the delegation pool.
+    /// *   Not Participating - indicates that the associated account is neither a delegator nor a delegate.
     public struct Status: WireStringEnum {
         public var rawValue: String
 
@@ -13,5 +16,6 @@ extension Algod {
 
         public static let offline = Status(rawValue: "Offline")
         public static let online = Status(rawValue: "Online")
+        public static let notParticipating = Status(rawValue: "Not Participating")
     }
 }
