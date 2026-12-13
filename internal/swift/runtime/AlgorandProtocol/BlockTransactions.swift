@@ -32,10 +32,10 @@ extension SignedTransactionInBlock {
     public func signedTransaction(in block: Block) -> SignedTransaction {
         var signed = signedTransaction
         if hasGenesisID {
-            signed.transaction.genesisID = block.genesisID
+            signed.transaction.genesisID = block.blockHeader.genesisID
         }
-        if hasGenesisHash || !Block.versionsWithoutRequiredGenesisHash.contains(block.currentProtocol) {
-            signed.transaction.genesisHash = block.genesisHash
+        if hasGenesisHash || !Block.versionsWithoutRequiredGenesisHash.contains(block.blockHeader.currentProtocol) {
+            signed.transaction.genesisHash = block.blockHeader.genesisHash
         }
         return signed
     }

@@ -7,266 +7,35 @@ import Foundation
 /// A protocol structure in Algorand's canonical encoding: an absent field holds its zero
 /// value, and fields holding their zero values are omitted when encoding.
 public struct Block: Hashable, Sendable, WireConvertible {
-    /// Bonus incentive for proposing this block, in microAlgos.
-    public var bonus: UInt64 = 0
-    /// Congestion tax fee required beyond MinFee for normal transactions in this block.
-    public var congestionTax: UInt64 = 0
-    /// Rewards level specifying how many microAlgos of rewards have been distributed per reward unit since genesis.
-    public var rewardsLevel: UInt64 = 0
-    /// Sum of all fees paid by transactions in this block, in microAlgos.
-    public var feesCollected: UInt64 = 0
-    /// Address of the FeeSink account.
-    public var feeSink: Address = .zero
-    /// Number of leftover microAlgos after distributing rewards in the next round.
-    public var rewardsResidue: UInt64 = 0
-    /// Genesis ID to which this block belongs.
-    public var genesisID: String = ""
-    /// Genesis hash to which this block belongs.
-    public var genesisHash: Data = Data()
-    /// Block load expressed as a fixed-point integer with 6 digits of precision (1,000,000 = full).
-    public var load: UInt64 = 0
-    /// Last voting round for the next protocol proposal.
-    public var nextProtocolVoteBefore: UInt64 = 0
-    /// Next consensus protocol version, if an upgrade is proposed.
-    public var nextProtocol: String = ""
-    /// Round at which the next protocol version takes effect.
-    public var nextProtocolSwitchOn: UInt64 = 0
-    /// Number of approvals for the next protocol proposal.
-    public var nextProtocolApprovals: UInt64 = 0
-    /// Online accounts converted to offline because they were absent from proposing.
-    public var absentParticipationAccounts: [Address] = []
-    /// Online accounts converted to offline because their participation keys expired.
-    public var expiredParticipationAccounts: [Address] = []
-    /// Proposer payout moved from the FeeSink to the Proposer, in microAlgos.
-    public var proposerPayout: UInt64 = 0
-    /// Previous block hash.
-    public var previousBlockHash: BlockHash = .zero
-    /// Previous block hash using SHA-512.
-    public var previousBlockHash512: Data = Data()
-    /// Current consensus protocol version.
-    public var currentProtocol: String = ""
-    /// Address of the block proposer.
-    public var proposer: Address = .zero
-    /// Number of new microAlgos added to participation stake from rewards at the next round.
-    public var rewardsRate: UInt64 = 0
-    /// Round number.
-    public var round: UInt64 = 0
-    /// Round at which the rewards rate will be recalculated.
-    public var rewardsRecalculationRound: UInt64 = 0
-    /// Address of the RewardsPool account.
-    public var rewardsPool: Address = .zero
-    /// Sortition seed.
-    public var seed: Data = Data()
-    /// State proof tracking data keyed by state proof type.
-    public var stateProofTracking: [UInt64: StateProofTrackingData] = [:]
-    /// Number of the next transaction that will be committed after this block.
-    public var txnCounter: UInt64 = 0
-    /// Block creation timestamp in seconds since epoch.
-    public var timestamp: Int64 = 0
-    /// Root of transaction Merkle tree using SHA-512/256.
-    public var transactionsRoot: Data = Data()
-    /// Root of transaction vector commitment Merkle tree using SHA-256.
-    public var transactionsRootSHA256: Data = Data()
-    /// Root of transaction vector commitment Merkle tree using SHA-512.
-    public var transactionsRootSHA512: Data = Data()
+    /// Block header metadata and state commitments.
+    public var blockHeader: BlockHeader = .init()
     /// Transactions included in this block. Omitted when header-only is true.
     public var transactions: [SignedTransactionInBlock] = []
-    /// Delay in rounds between upgrade acceptance and execution.
-    public var upgradeDelay: UInt64 = 0
-    /// Proposed consensus protocol upgrade version.
-    public var upgradePropose: String = ""
-    /// Indicates a yes vote for the current protocol upgrade proposal.
-    public var upgradeApprove: Bool = false
 
     public init(
-        bonus: UInt64 = 0,
-        congestionTax: UInt64 = 0,
-        rewardsLevel: UInt64 = 0,
-        feesCollected: UInt64 = 0,
-        feeSink: Address = .zero,
-        rewardsResidue: UInt64 = 0,
-        genesisID: String = "",
-        genesisHash: Data = Data(),
-        load: UInt64 = 0,
-        nextProtocolVoteBefore: UInt64 = 0,
-        nextProtocol: String = "",
-        nextProtocolSwitchOn: UInt64 = 0,
-        nextProtocolApprovals: UInt64 = 0,
-        absentParticipationAccounts: [Address] = [],
-        expiredParticipationAccounts: [Address] = [],
-        proposerPayout: UInt64 = 0,
-        previousBlockHash: BlockHash = .zero,
-        previousBlockHash512: Data = Data(),
-        currentProtocol: String = "",
-        proposer: Address = .zero,
-        rewardsRate: UInt64 = 0,
-        round: UInt64 = 0,
-        rewardsRecalculationRound: UInt64 = 0,
-        rewardsPool: Address = .zero,
-        seed: Data = Data(),
-        stateProofTracking: [UInt64: StateProofTrackingData] = [:],
-        txnCounter: UInt64 = 0,
-        timestamp: Int64 = 0,
-        transactionsRoot: Data = Data(),
-        transactionsRootSHA256: Data = Data(),
-        transactionsRootSHA512: Data = Data(),
-        transactions: [SignedTransactionInBlock] = [],
-        upgradeDelay: UInt64 = 0,
-        upgradePropose: String = "",
-        upgradeApprove: Bool = false
+        blockHeader: BlockHeader = .init(),
+        transactions: [SignedTransactionInBlock] = []
     ) {
-        self.bonus = bonus
-        self.congestionTax = congestionTax
-        self.rewardsLevel = rewardsLevel
-        self.feesCollected = feesCollected
-        self.feeSink = feeSink
-        self.rewardsResidue = rewardsResidue
-        self.genesisID = genesisID
-        self.genesisHash = genesisHash
-        self.load = load
-        self.nextProtocolVoteBefore = nextProtocolVoteBefore
-        self.nextProtocol = nextProtocol
-        self.nextProtocolSwitchOn = nextProtocolSwitchOn
-        self.nextProtocolApprovals = nextProtocolApprovals
-        self.absentParticipationAccounts = absentParticipationAccounts
-        self.expiredParticipationAccounts = expiredParticipationAccounts
-        self.proposerPayout = proposerPayout
-        self.previousBlockHash = previousBlockHash
-        self.previousBlockHash512 = previousBlockHash512
-        self.currentProtocol = currentProtocol
-        self.proposer = proposer
-        self.rewardsRate = rewardsRate
-        self.round = round
-        self.rewardsRecalculationRound = rewardsRecalculationRound
-        self.rewardsPool = rewardsPool
-        self.seed = seed
-        self.stateProofTracking = stateProofTracking
-        self.txnCounter = txnCounter
-        self.timestamp = timestamp
-        self.transactionsRoot = transactionsRoot
-        self.transactionsRootSHA256 = transactionsRootSHA256
-        self.transactionsRootSHA512 = transactionsRootSHA512
+        self.blockHeader = blockHeader
         self.transactions = transactions
-        self.upgradeDelay = upgradeDelay
-        self.upgradePropose = upgradePropose
-        self.upgradeApprove = upgradeApprove
     }
 
     public init(wire: WireValue, context: WireContext) throws {
         let o = try WireObject(wire, context: context, type: "Block")
-        self.bonus = try o.optional("bi") ?? 0
-        self.congestionTax = try o.optional("ct") ?? 0
-        self.rewardsLevel = try o.optional("earn") ?? 0
-        self.feesCollected = try o.optional("fc") ?? 0
-        self.feeSink = try o.optional("fees") ?? .zero
-        self.rewardsResidue = try o.optional("frac") ?? 0
-        self.genesisID = try o.optional("gen") ?? ""
-        self.genesisHash = try o.optional("gh") ?? Data()
-        self.load = try o.optional("ld") ?? 0
-        self.nextProtocolVoteBefore = try o.optional("nextbefore") ?? 0
-        self.nextProtocol = try o.optional("nextproto") ?? ""
-        self.nextProtocolSwitchOn = try o.optional("nextswitch") ?? 0
-        self.nextProtocolApprovals = try o.optional("nextyes") ?? 0
-        self.absentParticipationAccounts = try o.optional("partupdabs") ?? []
-        self.expiredParticipationAccounts = try o.optional("partupdrmv") ?? []
-        self.proposerPayout = try o.optional("pp") ?? 0
-        self.previousBlockHash = try o.optional("prev") ?? .zero
-        self.previousBlockHash512 = try o.optional("prev512") ?? Data()
-        self.currentProtocol = try o.optional("proto") ?? ""
-        self.proposer = try o.optional("prp") ?? .zero
-        self.rewardsRate = try o.optional("rate") ?? 0
-        self.round = try o.optional("rnd") ?? 0
-        self.rewardsRecalculationRound = try o.optional("rwcalr") ?? 0
-        self.rewardsPool = try o.optional("rwd") ?? .zero
-        self.seed = try o.optional("seed") ?? Data()
-        self.stateProofTracking = try o.optional("spt") ?? [:]
-        self.txnCounter = try o.optional("tc") ?? 0
-        self.timestamp = try o.optional("ts") ?? 0
-        self.transactionsRoot = try o.optional("txn") ?? Data()
-        self.transactionsRootSHA256 = try o.optional("txn256") ?? Data()
-        self.transactionsRootSHA512 = try o.optional("txn512") ?? Data()
+        self.blockHeader = try BlockHeader(wire: wire, context: context)
         self.transactions = try o.optional("txns") ?? []
-        self.upgradeDelay = try o.optional("upgradedelay") ?? 0
-        self.upgradePropose = try o.optional("upgradeprop") ?? ""
-        self.upgradeApprove = try o.optional("upgradeyes") ?? false
     }
 
     public func wire(context: WireContext) -> WireValue {
         var o = WireObjectBuilder(context: context.model(canonical: true))
-        o.setIfNonZero("bi", bonus)
-        o.setIfNonZero("ct", congestionTax)
-        o.setIfNonZero("earn", rewardsLevel)
-        o.setIfNonZero("fc", feesCollected)
-        o.setIfNonZero("fees", feeSink)
-        o.setIfNonZero("frac", rewardsResidue)
-        o.setIfNonZero("gen", genesisID)
-        o.setIfNonZero("gh", genesisHash)
-        o.setIfNonZero("ld", load)
-        o.setIfNonZero("nextbefore", nextProtocolVoteBefore)
-        o.setIfNonZero("nextproto", nextProtocol)
-        o.setIfNonZero("nextswitch", nextProtocolSwitchOn)
-        o.setIfNonZero("nextyes", nextProtocolApprovals)
-        o.setIfNonZero("partupdabs", absentParticipationAccounts)
-        o.setIfNonZero("partupdrmv", expiredParticipationAccounts)
-        o.setIfNonZero("pp", proposerPayout)
-        o.setIfNonZero("prev", previousBlockHash)
-        o.setIfNonZero("prev512", previousBlockHash512)
-        o.setIfNonZero("proto", currentProtocol)
-        o.setIfNonZero("prp", proposer)
-        o.setIfNonZero("rate", rewardsRate)
-        o.setIfNonZero("rnd", round)
-        o.setIfNonZero("rwcalr", rewardsRecalculationRound)
-        o.setIfNonZero("rwd", rewardsPool)
-        o.setIfNonZero("seed", seed)
-        o.setIfNonZero("spt", stateProofTracking)
-        o.setIfNonZero("tc", txnCounter)
-        o.setIfNonZero("ts", timestamp)
-        o.setIfNonZero("txn", transactionsRoot)
-        o.setIfNonZero("txn256", transactionsRootSHA256)
-        o.setIfNonZero("txn512", transactionsRootSHA512)
+        o.embed(blockHeader)
         o.setIfNonZero("txns", transactions)
-        o.setIfNonZero("upgradedelay", upgradeDelay)
-        o.setIfNonZero("upgradeprop", upgradePropose)
-        o.setIfNonZero("upgradeyes", upgradeApprove)
         return o.value
     }
 
     public var isWireZero: Bool {
-        guard bonus.isWireZero else { return false }
-        guard congestionTax.isWireZero else { return false }
-        guard rewardsLevel.isWireZero else { return false }
-        guard feesCollected.isWireZero else { return false }
-        guard feeSink.isWireZero else { return false }
-        guard rewardsResidue.isWireZero else { return false }
-        guard genesisID.isWireZero else { return false }
-        guard genesisHash.isWireZero else { return false }
-        guard load.isWireZero else { return false }
-        guard nextProtocolVoteBefore.isWireZero else { return false }
-        guard nextProtocol.isWireZero else { return false }
-        guard nextProtocolSwitchOn.isWireZero else { return false }
-        guard nextProtocolApprovals.isWireZero else { return false }
-        guard absentParticipationAccounts.isWireZero else { return false }
-        guard expiredParticipationAccounts.isWireZero else { return false }
-        guard proposerPayout.isWireZero else { return false }
-        guard previousBlockHash.isWireZero else { return false }
-        guard previousBlockHash512.isWireZero else { return false }
-        guard currentProtocol.isWireZero else { return false }
-        guard proposer.isWireZero else { return false }
-        guard rewardsRate.isWireZero else { return false }
-        guard round.isWireZero else { return false }
-        guard rewardsRecalculationRound.isWireZero else { return false }
-        guard rewardsPool.isWireZero else { return false }
-        guard seed.isWireZero else { return false }
-        guard stateProofTracking.isWireZero else { return false }
-        guard txnCounter.isWireZero else { return false }
-        guard timestamp.isWireZero else { return false }
-        guard transactionsRoot.isWireZero else { return false }
-        guard transactionsRootSHA256.isWireZero else { return false }
-        guard transactionsRootSHA512.isWireZero else { return false }
+        guard blockHeader.isWireZero else { return false }
         guard transactions.isWireZero else { return false }
-        guard upgradeDelay.isWireZero else { return false }
-        guard upgradePropose.isWireZero else { return false }
-        guard upgradeApprove.isWireZero else { return false }
         return true
     }
 }

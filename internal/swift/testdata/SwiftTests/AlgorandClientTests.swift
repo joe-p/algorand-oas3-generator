@@ -104,7 +104,9 @@ final class CanonicalModelTests: XCTestCase {
             applyData: ApplyData(closingAmount: 4))
         var withID = stripped
         withID.hasGenesisID = true
-        var block = Block(genesisID: "testnet-v1.0", genesisHash: genesisHash, currentProtocol: "future", transactions: [stripped, withID])
+        var block = Block(
+            blockHeader: BlockHeader(genesisID: "testnet-v1.0", genesisHash: genesisHash, currentProtocol: "future"),
+            transactions: [stripped, withID])
 
         // From v16 on, the genesis hash is always restored, and the genesis ID when flagged.
         let decoded = block.signedTransactions
@@ -113,7 +115,7 @@ final class CanonicalModelTests: XCTestCase {
         XCTAssertEqual(decoded[0].applyData.closingAmount, 4)
 
         // Before v16, only a flagged genesis hash is restored.
-        block.currentProtocol = "https://github.com/algorand/spec/tree/a26ed78ed8f834e2b9ccb6eb7d3ee9f629a6e622"
+        block.blockHeader.currentProtocol = "https://github.com/algorand/spec/tree/a26ed78ed8f834e2b9ccb6eb7d3ee9f629a6e622"
         XCTAssertEqual(stripped.signedTransaction(in: block).transaction.genesisHash, Data())
         var withHash = stripped
         withHash.hasGenesisHash = true
@@ -193,7 +195,7 @@ final class StubTransport: HTTPTransport, @unchecked Sendable {
 
 final class ClientTests: XCTestCase {
     func testMsgpackOperation() async throws {
-        let block = Block(genesisID: "testnet-v1.0", round: 42)
+        let block = Block(blockHeader: BlockHeader(genesisID: "testnet-v1.0", round: 42))
         let body = WireValue.map([
             WireEntry(key: .string("block"), value: block.wire(context: WireContext(format: .msgpack))),
         ]).msgpack()
@@ -201,8 +203,8 @@ final class ClientTests: XCTestCase {
         let client = AlgodClient(transport: transport)
 
         let response = try await client.getBlock(round: 42)
-        XCTAssertEqual(response.block.round, 42)
-        XCTAssertEqual(response.block.genesisID, "testnet-v1.0")
+        XCTAssertEqual(response.block.blockHeader.round, 42)
+        XCTAssertEqual(response.block.blockHeader.genesisID, "testnet-v1.0")
         XCTAssertNil(response.cert)
         XCTAssertEqual(transport.requests.first?.path, "/v2/blocks/42")
         XCTAssertEqual(transport.requests.first?.query, [URLQueryItem(name: "format", value: "msgpack")])
