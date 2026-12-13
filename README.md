@@ -158,28 +158,17 @@ document itself instead of using `spec.API`:
 
 The generated modules depend only on Foundation. Their runtime is copied from
 `internal/swift/runtime`, which has a directory per module: JSON and msgpack
-coding, `Address`, `BlockHash`, `SHA512_256Digest`, `Block.signedTransactions`, and the
-identifiers that consensus defines go into `AlgorandProtocol`, and HTTP into
-`AlgorandHTTP`. The identifiers (`Identifiers.swift`) are transaction IDs
-(`Transaction.id`, and `innerID` and `innerTransactions` for inner
-transactions), group IDs (`[Transaction].groupID` and `assignGroupID`),
-application, logic signature, and multisig addresses (`Address` initializers),
-the bytes each kind of signature is made over (`BytesToSign`), and
-`BlockHeader.hash`. Each is the SHA-512/256 of one of go-algorand's
-`protocol.HashID` prefixes followed by canonical msgpack or raw bytes, so they
-need no cryptography beyond the module's own SHA-512/256; signing and signature
-verification, which need Ed25519, are left to the SDK. `SignedTransactions.swift`
-encodes and decodes signed transactions written back to back in msgpack (the
-body of a group submission, and goal's .stxn files), and merges the
-subsignatures of copies of a multisig transaction (`mergingMultisig`).
+coding, `Address`, `BlockHash`, `SHA512_256Digest`, `ByteString`, and
+`OnCompletion` go into `AlgorandProtocol`, and HTTP into `AlgorandHTTP`.
 `OnCompletion.swift` holds the type of `Transaction.onCompletion`, an integer
-with named values that keeps values it does not list. A block stores its
-transactions without the genesis ID and hash they share with it;
-`signedTransactions` restores them, as go-algorand's
-`BlockHeader.DecodeSignedTxn` does. Both fields are part of what a
-transaction's ID and signatures are computed over, so they must be restored for
-those to match. The consensus versions before v16, which did not require a genesis
-hash, are listed there. The generator replaces `Runtime` and `Models` under
+with named values that keeps values it does not list. The runtime covers only
+what the models need to decode and encode exactly. Behaviour that consensus
+defines over the models, such as transaction and group IDs, the bytes each
+kind of signature is made over, restoring the genesis ID and hash of a block's
+transactions, and merging multisig signatures, belongs in the SDK built on
+these modules. The Swift tests still check transaction IDs and block hashes
+from go-algorand, computed in the tests, because they show that the canonical
+encoding is byte-exact. The generator replaces `Runtime` and `Models` under
 `Sources/AlgorandProtocol`, `Runtime` under `Sources/AlgorandHTTP`, and the
 client file and `Models` under each API module. It writes a `Package.swift`,
 with library products for `AlgorandProtocol`, `AlgorandAlgod`, and

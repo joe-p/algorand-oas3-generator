@@ -97,31 +97,6 @@ final class CanonicalModelTests: XCTestCase {
         XCTAssertEqual(SignedTransactionInBlock().encoded(.msgpack), Data([0x80]))
     }
 
-    func testBlockRestoresGenesis() {
-        let genesisHash = SHA512_256Digest(uncheckedBytes: Data(repeating: 7, count: 32))
-        let stripped = SignedTransactionInBlock(
-            signedTransaction: SignedTransaction(transaction: Transaction(sender: sender, type: .pay)),
-            applyData: ApplyData(closingAmount: 4))
-        var withID = stripped
-        withID.hasGenesisID = true
-        var block = Block(
-            blockHeader: BlockHeader(genesisID: "testnet-v1.0", genesisHash: genesisHash, currentProtocol: "future"),
-            transactions: [stripped, withID])
-
-        // From v16 on, the genesis hash is always restored, and the genesis ID when flagged.
-        let decoded = block.signedTransactions
-        XCTAssertEqual(decoded.map(\.signedTransaction.transaction.genesisHash), [genesisHash, genesisHash])
-        XCTAssertEqual(decoded.map(\.signedTransaction.transaction.genesisID), ["", "testnet-v1.0"])
-        XCTAssertEqual(decoded[0].applyData.closingAmount, 4)
-
-        // Before v16, only a flagged genesis hash is restored.
-        block.blockHeader.currentProtocol = "https://github.com/algorand/spec/tree/a26ed78ed8f834e2b9ccb6eb7d3ee9f629a6e622"
-        XCTAssertEqual(stripped.signedTransaction(in: block).transaction.genesisHash, .zero)
-        var withHash = stripped
-        withHash.hasGenesisHash = true
-        XCTAssertEqual(withHash.signedTransaction(in: block).transaction.genesisHash, genesisHash)
-    }
-
     func testAbsentFieldsDecodeAsZero() throws {
         let txn = try Transaction(data: Data(#"{"type":"pay"}"#.utf8), format: .json)
         XCTAssertEqual(txn.amount, 0)
@@ -160,8 +135,17 @@ final class CanonicalModelTests: XCTestCase {
 }
 
 // The expected values in these tests were computed by go-algorand, from the same transactions
-// and block.
-final class IdentifierTests: XCTestCase {
+// and block. Transaction IDs and block hashes are the SHA-512/256 of a prefix and the canonical
+// msgpack encoding, so matching them shows that the encoding is byte-exact. Computing such
+// identifiers is left to the SDK; the tests hash the encodings themselves.
+final class CanonicalVectorTests: XCTestCase {
+    /// The SHA-512/256 of `prefix` followed by `data`, as go-algorand's crypto.HashObj computes it.
+    func hash(_ prefix: String, _ data: Data) -> SHA512_256Digest {
+        try! SHA512_256Digest(bytes: SHA512_256.hash(Data(prefix.utf8) + data))
+    }
+
+    func transactionID(_ transaction: Transaction) -> String { hash("TX", transaction.encoded(.msgpack)).description }
+
     func address(_ byte: UInt8) -> Address { try! Address(publicKey: Data(repeating: byte, count: 32)) }
 
     /// A digest whose bytes count up from `first`.
@@ -197,46 +181,19 @@ final class IdentifierTests: XCTestCase {
         XCTAssertEqual(try Transaction(data: payment.encoded(.msgpack), format: .msgpack).group, .zero)
     }
 
-    func testTransactionID() {
-        XCTAssertEqual(payment.bytesToSign.base64EncodedString(), "VFiKo2FtdM0TiKNmZWXNA+iiZnZko2dlbqx0ZXN0bmV0LXYxLjCiZ2jEIAcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmomx2zQRMpG5vdGXEBWhlbGxvo3JjdsQgAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgKjc25kxCABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAaR0eXBlo3BheQ==")
-        XCTAssertEqual(payment.id.description, "XHZAISYS3IU6RDD65NYCUELPTXSUPODPAGAC7G3W22AD23WONZLA")
-        XCTAssertEqual(appCall.id.description, "VIG7ILRDBZNQ7UN2LOVY5TDFFV3DAZZJ52U5THGSWSU34VLQ2A7Q")
-        XCTAssertEqual(SignedTransaction(transaction: payment).id, payment.id)
+    func testTransactionEncoding() {
+        // "TX" followed by the canonical encoding: the bytes the sender signs.
+        XCTAssertEqual((Data("TX".utf8) + payment.encoded(.msgpack)).base64EncodedString(), "VFiKo2FtdM0TiKNmZWXNA+iiZnZko2dlbqx0ZXN0bmV0LXYxLjCiZ2jEIAcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmomx2zQRMpG5vdGXEBWhlbGxvo3JjdsQgAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgKjc25kxCABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAaR0eXBlo3BheQ==")
+        XCTAssertEqual(transactionID(payment), "XHZAISYS3IU6RDD65NYCUELPTXSUPODPAGAC7G3W22AD23WONZLA")
+        XCTAssertEqual(transactionID(appCall), "VIG7ILRDBZNQ7UN2LOVY5TDFFV3DAZZJ52U5THGSWSU34VLQ2A7Q")
     }
 
-    func testGroupID() {
-        var group = [payment, appCall]
-        XCTAssertEqual(group.groupID.bytes.base64EncodedString(), "AGq2N6pWeHvs+e+xD34eNIl2j84//1c8LYbSSb/4TvM=")
-        group.assignGroupID()
-        XCTAssertEqual(group.map(\.group), [group.groupID, group.groupID])
-        // The group ID does not depend on a group already assigned.
-        XCTAssertEqual(group.groupID, [payment, appCall].groupID)
-        XCTAssertEqual(group.map(\.id.description), ["Y7P2RMRZFYSVLVTNFOUMIE4DNQCMDTSUL3BSUDJM3VD5LCJZMREA", "32MORVWLMYAMJCU2VSHKFY3JUCABHCFQJVBHLQXVMA4XUGQGCJBA"])
-    }
-
-    func testAddresses() throws {
-        XCTAssertEqual(Address(applicationID: 1234).description, "IUHCGQZG5KF2T5BMWXZFCH64T6ZAEU5NHTEWRHMG2644WK55PZ7Z34FAKM")
-        XCTAssertEqual(Address(program: Data([0x06, 0x81, 0x01])).description, "ZG2RRCHBZ4K2QKP3NGMYVF2MVG7YW2TSNJPVFVLEGX7KGQ46QVPJGOFTK4")
-        let members = [address(1), address(2), address(3)]
-        let multisig = try Address(threshold: 2, publicKeys: members)
-        XCTAssertEqual(multisig.description, "KA6JJOIDCRLCG7TGB76BKSABV5FF43J6BOJ6ONIBLZ45KMP44NYT7AGRDI")
-        let signature = MultisigSignature(
-            subsignatures: members.map { MultisigSubsig(publicKey: $0.publicKey) }, threshold: 2, version: 1)
-        XCTAssertEqual(try signature.address(), multisig)
-        XCTAssertThrowsError(try Address(threshold: 4, publicKeys: members))
-        XCTAssertThrowsError(try Address(multisigVersion: 2, threshold: 1, publicKeys: members))
-    }
-
-    func testBytesToSign() throws {
-        let program = Data([0x06, 0x81, 0x01])
-        let multisig = try Address(threshold: 2, publicKeys: [address(1), address(2), address(3)])
-        XCTAssertEqual(
-            BytesToSign.program(program, multisigAddress: multisig).base64EncodedString(), "TXNpZ1Byb2dyYW1QPJS5AxRWI35mD/wVSAGvSl5tPguT5zUBXnnVMfzjcQaBAQ==")
-        XCTAssertEqual(
-            BytesToSign.programData(Data("data".utf8), program: program).base64EncodedString(), "UHJvZ0RhdGHJtRiI4c8VqCn7aZmKl0ypv4tqcmpfUtVkNf6jQ56FXmRhdGE=")
-        XCTAssertEqual(BytesToSign.program(program), Data("Program".utf8) + program)
-        XCTAssertEqual(BytesToSign.message(Data([1])), Data("MX".utf8) + Data([1]))
-        XCTAssertEqual(BytesToSign.transaction(payment), payment.bytesToSign)
+    func testGroupedTransactionEncoding() throws {
+        // With the group ID that go-algorand assigned to the two, which encodes as "grp".
+        let group = try SHA512_256Digest(bytes: Data(base64Encoded: "AGq2N6pWeHvs+e+xD34eNIl2j84//1c8LYbSSb/4TvM=")!)
+        var grouped = [payment, appCall]
+        for i in grouped.indices { grouped[i].group = group }
+        XCTAssertEqual(grouped.map(transactionID), ["Y7P2RMRZFYSVLVTNFOUMIE4DNQCMDTSUL3BSUDJM3VD5LCJZMREA", "32MORVWLMYAMJCU2VSHKFY3JUCABHCFQJVBHLQXVMA4XUGQGCJBA"])
     }
 
     /// A block whose header sets most fields, holding the grouped payment and application call.
@@ -267,27 +224,12 @@ final class IdentifierTests: XCTestCase {
     func testBlock() throws {
         let block = try Block(data: block, format: .msgpack)
         XCTAssertEqual(block.encoded(.msgpack), self.block)
-        XCTAssertEqual(block.hash.description, "blk-FM5OYOMOPIKNBL4K7H2RQDARIQ3WRWEIA3O6UUZZROQF2MWG3H4Q")
+        XCTAssertEqual(try BlockHash(bytes: hash("BH", block.blockHeader.encoded(.msgpack)).bytes).description, "blk-FM5OYOMOPIKNBL4K7H2RQDARIQ3WRWEIA3O6UUZZROQF2MWG3H4Q")
         XCTAssertEqual(block.blockHeader.genesisHash, digest(7))
-
-        let transactions = block.signedTransactions
-        XCTAssertEqual(transactions.map(\.id.description), ["Y7P2RMRZFYSVLVTNFOUMIE4DNQCMDTSUL3BSUDJM3VD5LCJZMREA", "32MORVWLMYAMJCU2VSHKFY3JUCABHCFQJVBHLQXVMA4XUGQGCJBA"])
-        XCTAssertEqual(transactions.map(\.signedTransaction.authorizer), [address(1), address(3)])
-
-        let inner = transactions[1].innerTransactions(id: transactions[1].id)
-        XCTAssertEqual(inner.map(\.id.description), ["PD5VULO6OLLXFHHP3VMRPIIZLDCH5R3KDS3RUXPY7BTZ7TH3V6BA", "6HHD452FRL7AX5JMYFNEVF6JQY4ID346PLWFD4UVJ36Q4TKWAH6A"])
-        XCTAssertEqual(inner[1].transaction.innerTransactions(id: inner[1].id).map(\.id.description), ["TQDKFTL4X473TBBKTQUJIXASQE7RR2YRC7AXUSTHAL2CXCM7WIHQ"])
-        XCTAssertEqual(inner[0].transaction.signedTransaction.transaction.sender, Address(applicationID: 1234))
     }
 }
 
-final class SignedTransactionTests: XCTestCase {
-    let members = (1...3).map { try! Address(publicKey: Data(repeating: UInt8($0), count: 32)) }
-
-    var payment: Transaction {
-        Transaction(amount: 5, fee: 1000, firstValid: 1, lastValid: 2, receiver: members[0], sender: members[1], type: .pay)
-    }
-
+final class OnCompletionTests: XCTestCase {
     func testOnCompletion() throws {
         var call = Transaction(onCompletion: .optIn, applicationID: 7, type: .appl)
         XCTAssertEqual(try WireValue(msgpack: call.encoded(.msgpack))["apan"], .uint(1))
@@ -300,51 +242,6 @@ final class SignedTransactionTests: XCTestCase {
         XCTAssertEqual(future.onCompletion.rawValue, 9)
         XCTAssertEqual(future.onCompletion.description, "9")
         XCTAssertEqual(OnCompletion.deleteApplication.description, "DeleteApplication")
-    }
-
-    func testConcatenatedMsgpack() throws {
-        let transactions = [
-            SignedTransaction(signature: Data(repeating: 1, count: 64), transaction: payment),
-            SignedTransaction(authAddr: members[2], signature: Data(repeating: 2, count: 64), transaction: payment),
-        ]
-        let data = transactions.concatenatedMsgpack()
-        XCTAssertEqual(data, transactions[0].encoded(.msgpack) + transactions[1].encoded(.msgpack))
-        XCTAssertEqual(try [SignedTransaction](concatenatedMsgpack: data), transactions)
-        XCTAssertEqual(try [SignedTransaction](concatenatedMsgpack: Data()), [])
-        // A truncated second transaction is reported by its index.
-        XCTAssertThrowsError(try [SignedTransaction](concatenatedMsgpack: data.dropLast())) { error in
-            XCTAssertEqual((error as? WireError)?.path.first, "[1]")
-        }
-    }
-
-    func multisigPart(signedBy signers: [Int: UInt8]) -> SignedTransaction {
-        let subsignatures = members.indices.map { i in
-            MultisigSubsig(publicKey: members[i].publicKey, signature: signers[i].map { Data(repeating: $0, count: 64) } ?? Data())
-        }
-        return SignedTransaction(
-            multisig: MultisigSignature(subsignatures: subsignatures, threshold: 2, version: 1), transaction: payment)
-    }
-
-    func testMergeMultisig() throws {
-        let merged = try SignedTransaction.mergingMultisig([
-            multisigPart(signedBy: [0: 10]), multisigPart(signedBy: [2: 12]), multisigPart(signedBy: [0: 10]),
-        ])
-        XCTAssertEqual(merged, multisigPart(signedBy: [0: 10, 2: 12]))
-        XCTAssertEqual(try merged.multisig.address(), try Address(threshold: 2, publicKeys: members))
-
-        // Two different signatures by the same member.
-        XCTAssertThrowsError(try SignedTransaction.mergingMultisig([multisigPart(signedBy: [0: 10]), multisigPart(signedBy: [0: 11])]))
-        // Different transactions.
-        var other = multisigPart(signedBy: [1: 11])
-        other.transaction.amount = 6
-        XCTAssertThrowsError(try SignedTransaction.mergingMultisig([multisigPart(signedBy: [0: 10]), other]))
-        // Different accounts.
-        other = multisigPart(signedBy: [1: 11])
-        other.multisig.threshold = 3
-        XCTAssertThrowsError(try SignedTransaction.mergingMultisig([multisigPart(signedBy: [0: 10]), other]))
-        // A transaction without a multisig signature, and no transactions.
-        XCTAssertThrowsError(try SignedTransaction.mergingMultisig([multisigPart(signedBy: [0: 10]), SignedTransaction(transaction: payment)]))
-        XCTAssertThrowsError(try SignedTransaction.mergingMultisig([]))
     }
 }
 
