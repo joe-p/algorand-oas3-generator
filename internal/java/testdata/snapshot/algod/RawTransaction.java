@@ -5,6 +5,7 @@ import com.algorand.algosdk.v2.client.common.HttpMethod;
 import com.algorand.algosdk.v2.client.common.Query;
 import com.algorand.algosdk.v2.client.common.QueryData;
 import com.algorand.algosdk.v2.client.common.Response;
+import com.algorand.algosdk.v2.client.model.PostTransactionsResponse;
 
 
 /**
@@ -25,15 +26,26 @@ public class RawTransaction extends Query {
         return this;
     }
 
+    /**
+     * Skip off-curve address checks, including the check that rejects salted-key
+     * signature authorizer and LogicSig escrow (TEAL v13 or later) whose address is an
+     * Edwards25519 curve point. This should only be used if you understand the risks
+     * and know what you are doing.
+     */
+    public RawTransaction skipPqAddressCheck(Boolean skipPqAddressCheck) {
+        addQuery("skip-pq-address-check", String.valueOf(skipPqAddressCheck));
+        return this;
+    }
+
    /**
     * Execute the query.
     * @return the query response object.
     * @throws Exception
     */
     @Override
-    public Response<String> execute() throws Exception {
-        Response<String> resp = baseExecute();
-        resp.setValueType(String.class);
+    public Response<PostTransactionsResponse> execute() throws Exception {
+        Response<PostTransactionsResponse> resp = baseExecute();
+        resp.setValueType(PostTransactionsResponse.class);
         return resp;
     }
 
@@ -46,9 +58,9 @@ public class RawTransaction extends Query {
     * @throws Exception
     */
     @Override
-    public Response<String> execute(String[] headers, String[] values) throws Exception {
-        Response<String> resp = baseExecute(headers, values);
-        resp.setValueType(String.class);
+    public Response<PostTransactionsResponse> execute(String[] headers, String[] values) throws Exception {
+        Response<PostTransactionsResponse> resp = baseExecute(headers, values);
+        resp.setValueType(PostTransactionsResponse.class);
         return resp;
     }
 

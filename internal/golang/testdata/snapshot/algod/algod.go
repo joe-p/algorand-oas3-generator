@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/common"
+	"github.com/algorand/go-algorand-sdk/v2/client/v2/common/models"
 )
 
 const authHeader = "X-Algo-API-Token"
@@ -61,20 +62,160 @@ func MakeClientWithTransport(address string, apiToken string, headers []*common.
 	return
 }
 
+func (c *Client) GetGenesis() *GetGenesis {
+	return &GetGenesis{c: c}
+}
+
+func (c *Client) HealthCheck() *HealthCheck {
+	return &HealthCheck{c: c}
+}
+
+func (c *Client) GetReady() *GetReady {
+	return &GetReady{c: c}
+}
+
 func (c *Client) AccountInformation(address string) *AccountInformation {
 	return &AccountInformation{c: c, address: address}
 }
 
-func (c *Client) AccountAssetInformation(address string, assetId uint64, round uint64) *AccountAssetInformation {
-	return (&AccountAssetInformation{c: c, address: address, assetId: assetId}).round(round)
+func (c *Client) AccountApplicationsInformation(address string) *AccountApplicationsInformation {
+	return &AccountApplicationsInformation{c: c, address: address}
 }
 
-func (c *Client) GetPendingTransactionsPage() *GetPendingTransactionsPage {
-	return &GetPendingTransactionsPage{c: c}
+func (c *Client) AccountApplicationInformation(address string, applicationId uint64) *AccountApplicationInformation {
+	return &AccountApplicationInformation{c: c, address: address, applicationId: applicationId}
+}
+
+func (c *Client) AccountAssetsInformation(address string) *AccountAssetsInformation {
+	return &AccountAssetsInformation{c: c, address: address}
+}
+
+func (c *Client) AccountAssetInformation(address string, assetId uint64) *AccountAssetInformation {
+	return &AccountAssetInformation{c: c, address: address, assetId: assetId}
+}
+
+func (c *Client) PendingTransactionsByAddress(address string) *PendingTransactionsByAddress {
+	return &PendingTransactionsByAddress{c: c, address: address}
+}
+
+func (c *Client) GetApplicationByID(applicationId uint64) *GetApplicationByID {
+	return &GetApplicationByID{c: c, applicationId: applicationId}
+}
+
+func (c *Client) GetApplicationBoxByName(applicationId uint64, name []byte) *GetApplicationBoxByName {
+	return (&GetApplicationBoxByName{c: c, applicationId: applicationId}).name(name)
+}
+
+func (c *Client) GetApplicationBoxes(applicationId uint64) *GetApplicationBoxes {
+	return &GetApplicationBoxes{c: c, applicationId: applicationId}
+}
+
+func (c *Client) GetAssetByID(assetId uint64) *GetAssetByID {
+	return &GetAssetByID{c: c, assetId: assetId}
+}
+
+func (c *Client) Block(round uint64) *Block {
+	return &Block{c: c, round: round}
+}
+
+func (c *Client) GetBlockHash(round uint64) *GetBlockHash {
+	return &GetBlockHash{c: c, round: round}
+}
+
+func (c *Client) GetLightBlockHeaderProof(round uint64) *GetLightBlockHeaderProof {
+	return &GetLightBlockHeaderProof{c: c, round: round}
+}
+
+func (c *Client) GetBlockLogs(round uint64) *GetBlockLogs {
+	return &GetBlockLogs{c: c, round: round}
+}
+
+func (c *Client) GetTransactionProof(round uint64, txid string) *GetTransactionProof {
+	return &GetTransactionProof{c: c, round: round, txid: txid}
+}
+
+func (c *Client) GetBlockTxids(round uint64) *GetBlockTxids {
+	return &GetBlockTxids{c: c, round: round}
+}
+
+func (c *Client) GetLedgerStateDeltaForTransactionGroup(id string) *GetLedgerStateDeltaForTransactionGroup {
+	return &GetLedgerStateDeltaForTransactionGroup{c: c, id: id}
+}
+
+func (c *Client) GetLedgerStateDelta(round uint64) *GetLedgerStateDelta {
+	return &GetLedgerStateDelta{c: c, round: round}
+}
+
+func (c *Client) GetTransactionGroupLedgerStateDeltasForRound(round uint64) *GetTransactionGroupLedgerStateDeltasForRound {
+	return &GetTransactionGroupLedgerStateDeltasForRound{c: c, round: round}
+}
+
+func (c *Client) GetBlockTimeStampOffset() *GetBlockTimeStampOffset {
+	return &GetBlockTimeStampOffset{c: c}
+}
+
+func (c *Client) SetBlockTimeStampOffset(offset uint64) *SetBlockTimeStampOffset {
+	return &SetBlockTimeStampOffset{c: c, offset: offset}
+}
+
+func (c *Client) Supply() *Supply {
+	return &Supply{c: c}
+}
+
+func (c *Client) UnsetSyncRound() *UnsetSyncRound {
+	return &UnsetSyncRound{c: c}
+}
+
+func (c *Client) GetSyncRound() *GetSyncRound {
+	return &GetSyncRound{c: c}
+}
+
+func (c *Client) SetSyncRound(round uint64) *SetSyncRound {
+	return &SetSyncRound{c: c, round: round}
+}
+
+func (c *Client) GetStateProof(round uint64) *GetStateProof {
+	return &GetStateProof{c: c, round: round}
+}
+
+func (c *Client) Status() *Status {
+	return &Status{c: c}
+}
+
+func (c *Client) StatusAfterBlock(round uint64) *StatusAfterBlock {
+	return &StatusAfterBlock{c: c, round: round}
+}
+
+func (c *Client) TealCompile(source []byte) *TealCompile {
+	return &TealCompile{c: c, source: source}
+}
+
+func (c *Client) TealDisassemble(source []byte) *TealDisassemble {
+	return &TealDisassemble{c: c, source: source}
 }
 
 func (c *Client) SendRawTransaction(rawtxn []byte) *SendRawTransaction {
 	return &SendRawTransaction{c: c, rawtxn: rawtxn}
+}
+
+func (c *Client) SuggestedParams() *SuggestedParams {
+	return &SuggestedParams{c: c}
+}
+
+func (c *Client) PendingTransactions() *PendingTransactions {
+	return &PendingTransactions{c: c}
+}
+
+func (c *Client) PendingTransactionInformation(txid string) *PendingTransactionInformation {
+	return &PendingTransactionInformation{c: c, txid: txid}
+}
+
+func (c *Client) SimulateTransaction(request models.SimulateRequest) *SimulateTransaction {
+	return &SimulateTransaction{c: c, request: request}
+}
+
+func (c *Client) Versions() *Versions {
+	return &Versions{c: c}
 }
 
 func (c *Client) BlockRaw(round uint64) *BlockRaw {

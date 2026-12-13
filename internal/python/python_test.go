@@ -8,6 +8,18 @@ import (
 	"github.com/joe-p/algorand-oas3-generator/internal/spec"
 )
 
+// TestSnapshot checks the Python models generated from the specs in sources/ against
+// testdata/snapshot. The snapshot is black-formatted: `black -l 79 --check testdata/snapshot`
+// must pass.
+func TestSnapshot(t *testing.T) {
+	algod, indexer := snapshot.LoadSources(t)
+	files, err := genPython(spec.ShareModels([]*spec.API{algod, indexer}, spec.FirstType), pySDKCompat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot.Check(t, "sources", files)
+}
+
 // pyTestCompat exercises the legacy parameter order and a retired property.
 var pyTestCompat = pyCompat{
 	legacyParams: map[string][]string{"Account": {"status", "address", "retired", "amount"}},
@@ -16,10 +28,9 @@ var pyTestCompat = pyCompat{
 	},
 }
 
-// TestSnapshot checks the Python models generated for api.oas3.json against testdata/snapshot,
-// and that the Swagger 2.0 form of the spec generates the same code. The snapshot is
-// black-formatted: `black -l 79 --check testdata/snapshot` must pass.
-func TestSnapshot(t *testing.T) {
+// TestSpecForms checks that the OpenAPI 3.1 and Swagger 2.0 forms of the test spec generate the
+// same code.
+func TestSpecForms(t *testing.T) {
 	gen := func(name string) map[string]string {
 		files, err := genPython([]*spec.API{snapshot.Load(t, name)}, pyTestCompat)
 		if err != nil {
@@ -27,9 +38,7 @@ func TestSnapshot(t *testing.T) {
 		}
 		return files
 	}
-	got := gen("api.oas3.json")
-	snapshot.Check(t, "api.oas3.json", got)
-	snapshot.Compare(t, "api.oas2.json", got, gen("api.oas2.json"))
+	snapshot.Compare(t, "api.oas2.json", gen("api.oas3.json"), gen("api.oas2.json"))
 }
 
 // TestMergePyModels checks that a model in both APIs gets the union of their properties, with

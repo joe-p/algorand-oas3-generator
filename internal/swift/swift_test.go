@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -41,26 +40,10 @@ func TestNames(t *testing.T) {
 	}
 }
 
-// sourceSpecs returns the paths of the algod and indexer specs in the sources/ submodules,
-// failing the test when the submodules are not checked out.
-func sourceSpecs(t *testing.T) (algod, indexer string) {
-	t.Helper()
-	_, file, _, _ := runtime.Caller(0)
-	repo := filepath.Join(filepath.Dir(file), "..", "..")
-	algod = filepath.Join(repo, "sources", "go-algorand", "daemon", "algod", "api", "algod.oas3.yml")
-	indexer = filepath.Join(repo, "sources", "indexer", "api", "indexer.oas2.json")
-	for _, path := range []string{algod, indexer} {
-		if _, err := os.Stat(path); err != nil {
-			t.Fatalf("%v; run git submodule update --init sources/go-algorand sources/indexer", err)
-		}
-	}
-	return algod, indexer
-}
-
 // TestSnapshot checks the code generated from the algod and indexer specs in sources/ against
 // testdata/snapshot. The runtime files are copied verbatim, so they are left out.
 func TestSnapshot(t *testing.T) {
-	algod, indexer := sourceSpecs(t)
+	algod, indexer := snapshot.SourceSpecs(t)
 	files, err := generateSpecs(algod, indexer)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +63,7 @@ func TestSwiftBuild(t *testing.T) {
 	if !*swiftBuild {
 		t.Skip("run with -swift to build the generated Swift package")
 	}
-	algod, indexer := sourceSpecs(t)
+	algod, indexer := snapshot.SourceSpecs(t)
 
 	dir := t.TempDir()
 	if err := Generate(dir, algod, indexer); err != nil {

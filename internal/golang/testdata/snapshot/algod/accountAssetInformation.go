@@ -2,9 +2,7 @@ package algod
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
-	"time"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/common"
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/common/models"
@@ -13,17 +11,15 @@ import (
 // AccountAssetInformationParams contains all of the query parameters for url serialization.
 type AccountAssetInformationParams struct {
 
-	// AfterTime include results after the given time.
-	AfterTime string `url:"after-time,omitempty"`
-
-	// NotePrefix specifies a prefix which must be contained in the note field.
-	NotePrefix string `url:"note-prefix,omitempty"`
-
-	// Round round to look up.
-	Round uint64 `url:"round,omitempty"`
+	// Format configures whether the response object is JSON or MessagePack encoded. If
+	// not provided, defaults to JSON.
+	Format string `url:"format,omitempty"`
 }
 
-// AccountAssetInformation get account information about a given asset.
+// AccountAssetInformation given a specific account public key and asset ID, this
+// call returns the account's asset holding and asset parameters (if either exist).
+// Asset parameters will only be returned if the provided address is the asset's
+// creator.
 type AccountAssetInformation struct {
 	c *Client
 
@@ -33,36 +29,8 @@ type AccountAssetInformation struct {
 	p AccountAssetInformationParams
 }
 
-// AfterTimeString include results after the given time.
-func (s *AccountAssetInformation) AfterTimeString(AfterTime string) *AccountAssetInformation {
-	s.p.AfterTime = AfterTime
-
-	return s
-}
-
-// AfterTime include results after the given time.
-func (s *AccountAssetInformation) AfterTime(AfterTime time.Time) *AccountAssetInformation {
-	AfterTimeStr := AfterTime.Format(time.RFC3339)
-
-	return s.AfterTimeString(AfterTimeStr)
-}
-
-// NotePrefix specifies a prefix which must be contained in the note field.
-func (s *AccountAssetInformation) NotePrefix(NotePrefix []byte) *AccountAssetInformation {
-	s.p.NotePrefix = base64.StdEncoding.EncodeToString(NotePrefix)
-
-	return s
-}
-
-// round round to look up.
-func (s *AccountAssetInformation) round(round uint64) *AccountAssetInformation {
-	s.p.Round = round
-
-	return s
-}
-
 // Do performs the HTTP request
-func (s *AccountAssetInformation) Do(ctx context.Context, headers ...*common.Header) (response models.AssetHolding, err error) {
+func (s *AccountAssetInformation) Do(ctx context.Context, headers ...*common.Header) (response models.AccountAssetResponse, err error) {
 	err = s.c.get(ctx, &response, fmt.Sprintf("/v2/accounts/%s/assets/%s", common.EscapeParams(s.address, s.assetId)...), s.p, headers)
 	return
 }

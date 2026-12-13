@@ -13,16 +13,18 @@ class TealKeyValue(object):
                             and the value is json key in definition.
     """
 
-    openapi_types = {"key": "str"}
+    openapi_types = {"key": "str", "value": "TealValue"}
 
-    attribute_map = {"key": "key"}
+    attribute_map = {"key": "key", "value": "value"}
 
-    def __init__(self, *, key=None):  # noqa: E501
+    def __init__(self, key=None, value=None):  # noqa: E501
         """TealKeyValue - a model defined in OpenAPI"""  # noqa: E501
 
         self._key = None
+        self._value = None
 
         self.key = key
+        self.value = value
 
     @property
     def key(self):
@@ -46,6 +48,29 @@ class TealKeyValue(object):
         """
 
         self._key = key
+
+    @property
+    def value(self):
+        """Gets the value of this TealKeyValue.  # noqa: E501
+
+        Represents a TEAL value.  # noqa: E501
+
+        :return: The value of this TealKeyValue.  # noqa: E501
+        :rtype: TealValue
+        """
+        return self._value
+
+    @value.setter
+    def value(self, value):
+        """Sets the value of this TealKeyValue.
+
+        Represents a TEAL value.  # noqa: E501
+
+        :param value: The value of this TealKeyValue.  # noqa: E501
+        :type value: TealValue
+        """
+
+        self._value = value
 
     def dictify(self):
         """Returns the model properties as a dict"""

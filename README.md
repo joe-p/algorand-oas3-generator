@@ -170,31 +170,42 @@ Swift takes the spec paths (`Generate(sdkDir, algodSpec, indexerSpec string) err
 
 ## Tests
 
-Each legacy language package's `TestSnapshot` generates code from
-`internal/spec/testdata/api.oas3.json`, a small spec written for the tests, and
-compares it with the package's `testdata/snapshot` (the TypeScript snapshot is
-not run through prettier). The snapshots are this generator's own reviewed
-output, not code from the SDKs, so the tests catch unintended output changes
-rather than proving SDK compatibility. Each test also checks that the Swagger
-2.0 form of the same spec (`api.oas2.json`, converted with go-algorand's
-`oas3to2.py`) generates identical code. After an intended output change, run:
+The tests need the go-algorand and indexer submodules, and fail without them:
 
 ```bash
-go test ./internal/... -run TestSnapshot -update
+git submodule update --init sources/go-algorand sources/indexer
+```
+
+Each language package's `TestSnapshot` generates code from the algod and
+indexer specs in `sources/` (`algod.oas3.yml` and `indexer.oas2.json`) and
+compares it with the package's `testdata/snapshot`. The snapshots are this
+generator's own reviewed output, not code from the SDKs, so the tests catch
+unintended output changes rather than proving SDK compatibility. The
+TypeScript snapshot is not run through prettier, and the Swift snapshot leaves
+out the runtime files, which are copied verbatim. The Python snapshot passes
+`black -l 79 --check` with black 23; later versions reformat the docstring in
+`__init__.py`. After an intended output change, or after moving a submodule,
+run:
+
+```bash
+go test ./internal/golang ./internal/java ./internal/python ./internal/typescript ./internal/swift -run TestSnapshot -update
 ```
 
 To check SDK compatibility, generate into a clean checkout of each SDK and
 review `git diff`: only documentation and ordering changes are expected.
 
-Swift has no legacy output to match, so its `TestSnapshot` instead generates
-from the real algod and indexer specs in `sources/` (the go-algorand and
-indexer submodules), and fails when they are not checked out. Its snapshot
-leaves out the runtime files, which are copied verbatim. `TestSwiftBuild`
-generates the Swift package from the same specs, builds it, and runs the Swift
-tests in `internal/swift/testdata/SwiftTests`. It needs a Swift toolchain, so
-it runs only when asked:
+The legacy languages' `TestSpecForms` checks that the two forms of
+`internal/spec/testdata/api.oas3.json`, a small spec written for the tests,
+generate identical code: the OpenAPI 3.1 spec and its Swagger 2.0 form
+(`api.oas2.json`, converted with go-algorand's `oas3to2.py`). The real specs
+cannot be compared this way: `algod.oas2.json` is the legacy-compatible spec,
+not an input of this generator. Swift skips the check, because the conversion
+drops `x-go-name` and the msgpack media types.
+
+`TestSwiftBuild` generates the Swift package from the specs in `sources/`,
+builds it, and runs the Swift tests in `internal/swift/testdata/SwiftTests`. It
+needs a Swift toolchain, so it runs only when asked:
 
 ```bash
-git submodule update --init sources/go-algorand sources/indexer
 go test ./internal/swift -run TestSwiftBuild -swift
 ```

@@ -6,19 +6,66 @@ import com.algorand.algosdk.util.Encoder;
 import com.algorand.algosdk.v2.client.common.PathResponse;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+/**
+ * AccountParticipation describes the parameters used by this account in consensus
+ * protocol.
+ */
 public class AccountParticipation extends PathResponse {
 
     /**
-     * root participation public key
+     * (sel) Selection public key (if any) currently registered for this round.
      */
-    @JsonProperty("vote-key")
-    public void voteKey(String base64Encoded) {
-        this.voteKey = Encoder.decodeFromBase64(base64Encoded);
+    @JsonProperty("selection-participation-key")
+    public void selectionParticipationKey(String base64Encoded) {
+        this.selectionParticipationKey = Encoder.decodeFromBase64(base64Encoded);
     }
-    public String voteKey() {
-        return Encoder.encodeToBase64(this.voteKey);
+    public String selectionParticipationKey() {
+        return Encoder.encodeToBase64(this.selectionParticipationKey);
     }
-    public byte[] voteKey;
+    public byte[] selectionParticipationKey;
+
+    /**
+     * (stprf) Root of the state proof key (if any)
+     */
+    @JsonProperty("state-proof-key")
+    public void stateProofKey(String base64Encoded) {
+        this.stateProofKey = Encoder.decodeFromBase64(base64Encoded);
+    }
+    public String stateProofKey() {
+        return Encoder.encodeToBase64(this.stateProofKey);
+    }
+    public byte[] stateProofKey;
+
+    /**
+     * (voteFst) First round for which this participation is valid.
+     */
+    @JsonProperty("vote-first-valid")
+    public Long voteFirstValid;
+
+    /**
+     * (voteKD) Number of subkeys in each batch of participation keys.
+     */
+    @JsonProperty("vote-key-dilution")
+    public Long voteKeyDilution;
+
+    /**
+     * (voteLst) Last round for which this participation is valid.
+     */
+    @JsonProperty("vote-last-valid")
+    public Long voteLastValid;
+
+    /**
+     * (vote) root participation public key (if any) currently registered for this
+     * round.
+     */
+    @JsonProperty("vote-participation-key")
+    public void voteParticipationKey(String base64Encoded) {
+        this.voteParticipationKey = Encoder.decodeFromBase64(base64Encoded);
+    }
+    public String voteParticipationKey() {
+        return Encoder.encodeToBase64(this.voteParticipationKey);
+    }
+    public byte[] voteParticipationKey;
 
     @Override
     public boolean equals(Object o) {
@@ -27,7 +74,12 @@ public class AccountParticipation extends PathResponse {
         if (o == null) return false;
 
         AccountParticipation other = (AccountParticipation) o;
-        if (!Objects.deepEquals(this.voteKey, other.voteKey)) return false;
+        if (!Objects.deepEquals(this.selectionParticipationKey, other.selectionParticipationKey)) return false;
+        if (!Objects.deepEquals(this.stateProofKey, other.stateProofKey)) return false;
+        if (!Objects.deepEquals(this.voteFirstValid, other.voteFirstValid)) return false;
+        if (!Objects.deepEquals(this.voteKeyDilution, other.voteKeyDilution)) return false;
+        if (!Objects.deepEquals(this.voteLastValid, other.voteLastValid)) return false;
+        if (!Objects.deepEquals(this.voteParticipationKey, other.voteParticipationKey)) return false;
 
         return true;
     }

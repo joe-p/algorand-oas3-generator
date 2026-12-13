@@ -14,117 +14,186 @@ class Account(object):
     """
 
     openapi_types = {
-        "status": "str",
         "address": "str",
-        "retired": "str",
         "amount": "int",
-        "args": "list[str]",
+        "amount_without_pending_rewards": "int",
+        "apps_local_state": "list[ApplicationLocalState]",
+        "apps_total_schema": "ApplicationStateSchema",
         "assets": "list[AssetHolding]",
-        "auth_addr": "str",
-        "key_value": "list[TealKeyValue]",
-        "last_proposed": "int",
+        "created_apps": "list[Application]",
+        "created_assets": "list[Asset]",
         "participation": "AccountParticipation",
-        "pending": "object",
-        "txn_id": "str",
+        "pending_rewards": "int",
+        "reward_base": "int",
+        "rewards": "int",
+        "round": "int",
+        "status": "str",
+        "sig_type": "str",
+        "auth_addr": "str",
+        "apps_total_extra_pages": "int",
+        "closed_at_round": "int",
+        "created_at_round": "int",
+        "deleted": "bool",
+        "incentive_eligible": "bool",
+        "last_heartbeat": "int",
+        "last_proposed": "int",
+        "min_balance": "int",
+        "total_apps_opted_in": "int",
+        "total_assets_opted_in": "int",
+        "total_box_bytes": "int",
+        "total_boxes": "int",
+        "total_created_apps": "int",
+        "total_created_assets": "int",
     }
 
     attribute_map = {
-        "status": "status",
         "address": "address",
-        "retired": "retired",
         "amount": "amount",
-        "args": "args",
+        "amount_without_pending_rewards": "amount-without-pending-rewards",
+        "apps_local_state": "apps-local-state",
+        "apps_total_schema": "apps-total-schema",
         "assets": "assets",
-        "auth_addr": "auth-addr",
-        "key_value": "key-value",
-        "last_proposed": "last-proposed",
+        "created_apps": "created-apps",
+        "created_assets": "created-assets",
         "participation": "participation",
-        "pending": "pending",
-        "txn_id": "txn-id",
+        "pending_rewards": "pending-rewards",
+        "reward_base": "reward-base",
+        "rewards": "rewards",
+        "round": "round",
+        "status": "status",
+        "sig_type": "sig-type",
+        "auth_addr": "auth-addr",
+        "apps_total_extra_pages": "apps-total-extra-pages",
+        "closed_at_round": "closed-at-round",
+        "created_at_round": "created-at-round",
+        "deleted": "deleted",
+        "incentive_eligible": "incentive-eligible",
+        "last_heartbeat": "last-heartbeat",
+        "last_proposed": "last-proposed",
+        "min_balance": "min-balance",
+        "total_apps_opted_in": "total-apps-opted-in",
+        "total_assets_opted_in": "total-assets-opted-in",
+        "total_box_bytes": "total-box-bytes",
+        "total_boxes": "total-boxes",
+        "total_created_apps": "total-created-apps",
+        "total_created_assets": "total-created-assets",
     }
 
     def __init__(
         self,
-        status=None,
         address=None,
-        retired=None,
         amount=None,
-        *,
-        args=None,
+        amount_without_pending_rewards=None,
+        apps_local_state=None,
+        apps_total_schema=None,
         assets=None,
-        auth_addr=None,
-        key_value=None,
-        last_proposed=None,
+        created_apps=None,
+        created_assets=None,
         participation=None,
-        pending=None,
-        txn_id=None,
+        pending_rewards=None,
+        reward_base=None,
+        rewards=None,
+        round=None,
+        status=None,
+        sig_type=None,
+        auth_addr=None,
+        *,
+        apps_total_extra_pages=None,
+        closed_at_round=None,
+        created_at_round=None,
+        deleted=None,
+        incentive_eligible=None,
+        last_heartbeat=None,
+        last_proposed=None,
+        min_balance=None,
+        total_apps_opted_in=None,
+        total_assets_opted_in=None,
+        total_box_bytes=None,
+        total_boxes=None,
+        total_created_apps=None,
+        total_created_assets=None,
     ):  # noqa: E501
         """Account - a model defined in OpenAPI"""  # noqa: E501
 
-        self._status = None
         self._address = None
-        self._retired = None
         self._amount = None
-        self._args = None
+        self._amount_without_pending_rewards = None
+        self._apps_local_state = None
+        self._apps_total_schema = None
         self._assets = None
-        self._auth_addr = None
-        self._key_value = None
-        self._last_proposed = None
+        self._created_apps = None
+        self._created_assets = None
         self._participation = None
-        self._pending = None
-        self._txn_id = None
+        self._pending_rewards = None
+        self._reward_base = None
+        self._rewards = None
+        self._round = None
+        self._status = None
+        self._sig_type = None
+        self._auth_addr = None
+        self._apps_total_extra_pages = None
+        self._closed_at_round = None
+        self._created_at_round = None
+        self._deleted = None
+        self._incentive_eligible = None
+        self._last_heartbeat = None
+        self._last_proposed = None
+        self._min_balance = None
+        self._total_apps_opted_in = None
+        self._total_assets_opted_in = None
+        self._total_box_bytes = None
+        self._total_boxes = None
+        self._total_created_apps = None
+        self._total_created_assets = None
 
-        if status is not None:
-            self.status = status
         self.address = address
-        if retired is not None:
-            self.retired = retired
         self.amount = amount
-        if args is not None:
-            self.args = args
+        self.amount_without_pending_rewards = amount_without_pending_rewards
+        if apps_local_state is not None:
+            self.apps_local_state = apps_local_state
+        if apps_total_schema is not None:
+            self.apps_total_schema = apps_total_schema
         if assets is not None:
             self.assets = assets
-        if auth_addr is not None:
-            self.auth_addr = auth_addr
-        if key_value is not None:
-            self.key_value = key_value
-        if last_proposed is not None:
-            self.last_proposed = last_proposed
+        if created_apps is not None:
+            self.created_apps = created_apps
+        if created_assets is not None:
+            self.created_assets = created_assets
         if participation is not None:
             self.participation = participation
-        if pending is not None:
-            self.pending = pending
-        self.txn_id = txn_id
-
-    @property
-    def status(self):
-        """Gets the status of this Account.  # noqa: E501
-
-        delegation status  # noqa: E501
-
-        :return: The status of this Account.  # noqa: E501
-        :rtype: str
-        """
-        return self._status
-
-    @status.setter
-    def status(self, status):
-        """Sets the status of this Account.
-
-        delegation status  # noqa: E501
-
-        :param status: The status of this Account.  # noqa: E501
-        :type status: str
-        """
-        allowed_values = ["Offline", "Online"]  # noqa: E501
-        if status not in allowed_values:  # noqa: E501
-            raise ValueError(
-                "Invalid value for `status` ({0}), must be one of {1}".format(  # noqa: E501
-                    status, allowed_values
-                )
-            )
-
-        self._status = status
+        self.pending_rewards = pending_rewards
+        if reward_base is not None:
+            self.reward_base = reward_base
+        self.rewards = rewards
+        self.round = round
+        self.status = status
+        if sig_type is not None:
+            self.sig_type = sig_type
+        if auth_addr is not None:
+            self.auth_addr = auth_addr
+        if apps_total_extra_pages is not None:
+            self.apps_total_extra_pages = apps_total_extra_pages
+        if closed_at_round is not None:
+            self.closed_at_round = closed_at_round
+        if created_at_round is not None:
+            self.created_at_round = created_at_round
+        if deleted is not None:
+            self.deleted = deleted
+        if incentive_eligible is not None:
+            self.incentive_eligible = incentive_eligible
+        if last_heartbeat is not None:
+            self.last_heartbeat = last_heartbeat
+        if last_proposed is not None:
+            self.last_proposed = last_proposed
+        self.min_balance = min_balance
+        self.total_apps_opted_in = total_apps_opted_in
+        self.total_assets_opted_in = total_assets_opted_in
+        if total_box_bytes is not None:
+            self.total_box_bytes = total_box_bytes
+        if total_boxes is not None:
+            self.total_boxes = total_boxes
+        self.total_created_apps = total_created_apps
+        self.total_created_assets = total_created_assets
 
     @property
     def address(self):
@@ -150,29 +219,6 @@ class Account(object):
         self._address = address
 
     @property
-    def retired(self):
-        """Gets the retired of this Account.  # noqa: E501
-
-        A property the spec dropped.  # noqa: E501
-
-        :return: The retired of this Account.  # noqa: E501
-        :rtype: str
-        """
-        return self._retired
-
-    @retired.setter
-    def retired(self, retired):
-        """Sets the retired of this Account.
-
-        A property the spec dropped.  # noqa: E501
-
-        :param retired: The retired of this Account.  # noqa: E501
-        :type retired: str
-        """
-
-        self._retired = retired
-
-    @property
     def amount(self):
         """Gets the amount of this Account.  # noqa: E501
 
@@ -196,33 +242,79 @@ class Account(object):
         self._amount = amount
 
     @property
-    def args(self):
-        """Gets the args of this Account.  # noqa: E501
+    def amount_without_pending_rewards(self):
+        """Gets the amount_without_pending_rewards of this Account.  # noqa: E501
 
-        byte arguments  # noqa: E501
+        specifies the amount of MicroAlgos in the account, without the pending rewards.  # noqa: E501
 
-        :return: The args of this Account.  # noqa: E501
-        :rtype: list[str]
+        :return: The amount_without_pending_rewards of this Account.  # noqa: E501
+        :rtype: int
         """
-        return self._args
+        return self._amount_without_pending_rewards
 
-    @args.setter
-    def args(self, args):
-        """Sets the args of this Account.
+    @amount_without_pending_rewards.setter
+    def amount_without_pending_rewards(self, amount_without_pending_rewards):
+        """Sets the amount_without_pending_rewards of this Account.
 
-        byte arguments  # noqa: E501
+        specifies the amount of MicroAlgos in the account, without the pending rewards.  # noqa: E501
 
-        :param args: The args of this Account.  # noqa: E501
-        :type args: list[str]
+        :param amount_without_pending_rewards: The amount_without_pending_rewards of this Account.  # noqa: E501
+        :type amount_without_pending_rewards: int
         """
 
-        self._args = args
+        self._amount_without_pending_rewards = amount_without_pending_rewards
+
+    @property
+    def apps_local_state(self):
+        """Gets the apps_local_state of this Account.  # noqa: E501
+
+        \\[appl\\] applications local data stored in this account.  Note the raw object uses `map[int] -> AppLocalState` for this type.  # noqa: E501
+
+        :return: The apps_local_state of this Account.  # noqa: E501
+        :rtype: list[ApplicationLocalState]
+        """
+        return self._apps_local_state
+
+    @apps_local_state.setter
+    def apps_local_state(self, apps_local_state):
+        """Sets the apps_local_state of this Account.
+
+        \\[appl\\] applications local data stored in this account.  Note the raw object uses `map[int] -> AppLocalState` for this type.  # noqa: E501
+
+        :param apps_local_state: The apps_local_state of this Account.  # noqa: E501
+        :type apps_local_state: list[ApplicationLocalState]
+        """
+
+        self._apps_local_state = apps_local_state
+
+    @property
+    def apps_total_schema(self):
+        """Gets the apps_total_schema of this Account.  # noqa: E501
+
+        \\[tsch\\] stores the sum of all of the local schemas and global schemas in this account.  Note: the raw account uses `StateSchema` for this type.  # noqa: E501
+
+        :return: The apps_total_schema of this Account.  # noqa: E501
+        :rtype: ApplicationStateSchema
+        """
+        return self._apps_total_schema
+
+    @apps_total_schema.setter
+    def apps_total_schema(self, apps_total_schema):
+        """Sets the apps_total_schema of this Account.
+
+        \\[tsch\\] stores the sum of all of the local schemas and global schemas in this account.  Note: the raw account uses `StateSchema` for this type.  # noqa: E501
+
+        :param apps_total_schema: The apps_total_schema of this Account.  # noqa: E501
+        :type apps_total_schema: ApplicationStateSchema
+        """
+
+        self._apps_total_schema = apps_total_schema
 
     @property
     def assets(self):
         """Gets the assets of this Account.  # noqa: E501
 
-        assets held  # noqa: E501
+        \\[asset\\] assets held by this account.  Note the raw object uses `map[int] -> AssetHolding` for this type.  # noqa: E501
 
         :return: The assets of this Account.  # noqa: E501
         :rtype: list[AssetHolding]
@@ -233,7 +325,7 @@ class Account(object):
     def assets(self, assets):
         """Sets the assets of this Account.
 
-        assets held  # noqa: E501
+        \\[asset\\] assets held by this account.  Note the raw object uses `map[int] -> AssetHolding` for this type.  # noqa: E501
 
         :param assets: The assets of this Account.  # noqa: E501
         :type assets: list[AssetHolding]
@@ -242,79 +334,56 @@ class Account(object):
         self._assets = assets
 
     @property
-    def auth_addr(self):
-        """Gets the auth_addr of this Account.  # noqa: E501
+    def created_apps(self):
+        """Gets the created_apps of this Account.  # noqa: E501
 
-        the address against which signing should be checked  # noqa: E501
+        \\[appp\\] parameters of applications created by this account including app global data.  Note: the raw account uses `map[int] -> AppParams` for this type.  # noqa: E501
 
-        :return: The auth_addr of this Account.  # noqa: E501
-        :rtype: str
+        :return: The created_apps of this Account.  # noqa: E501
+        :rtype: list[Application]
         """
-        return self._auth_addr
+        return self._created_apps
 
-    @auth_addr.setter
-    def auth_addr(self, auth_addr):
-        """Sets the auth_addr of this Account.
+    @created_apps.setter
+    def created_apps(self, created_apps):
+        """Sets the created_apps of this Account.
 
-        the address against which signing should be checked  # noqa: E501
+        \\[appp\\] parameters of applications created by this account including app global data.  Note: the raw account uses `map[int] -> AppParams` for this type.  # noqa: E501
 
-        :param auth_addr: The auth_addr of this Account.  # noqa: E501
-        :type auth_addr: str
+        :param created_apps: The created_apps of this Account.  # noqa: E501
+        :type created_apps: list[Application]
         """
 
-        self._auth_addr = auth_addr
+        self._created_apps = created_apps
 
     @property
-    def key_value(self):
-        """Gets the key_value of this Account.  # noqa: E501
+    def created_assets(self):
+        """Gets the created_assets of this Account.  # noqa: E501
 
-        a key-value store  # noqa: E501
+        \\[apar\\] parameters of assets created by this account.  Note: the raw account uses `map[int] -> Asset` for this type.  # noqa: E501
 
-        :return: The key_value of this Account.  # noqa: E501
-        :rtype: list[TealKeyValue]
+        :return: The created_assets of this Account.  # noqa: E501
+        :rtype: list[Asset]
         """
-        return self._key_value
+        return self._created_assets
 
-    @key_value.setter
-    def key_value(self, key_value):
-        """Sets the key_value of this Account.
+    @created_assets.setter
+    def created_assets(self, created_assets):
+        """Sets the created_assets of this Account.
 
-        a key-value store  # noqa: E501
+        \\[apar\\] parameters of assets created by this account.  Note: the raw account uses `map[int] -> Asset` for this type.  # noqa: E501
 
-        :param key_value: The key_value of this Account.  # noqa: E501
-        :type key_value: list[TealKeyValue]
-        """
-
-        self._key_value = key_value
-
-    @property
-    def last_proposed(self):
-        """Gets the last_proposed of this Account.  # noqa: E501
-
-        last proposed round  # noqa: E501
-
-        :return: The last_proposed of this Account.  # noqa: E501
-        :rtype: int
-        """
-        return self._last_proposed
-
-    @last_proposed.setter
-    def last_proposed(self, last_proposed):
-        """Sets the last_proposed of this Account.
-
-        last proposed round  # noqa: E501
-
-        :param last_proposed: The last_proposed of this Account.  # noqa: E501
-        :type last_proposed: int
+        :param created_assets: The created_assets of this Account.  # noqa: E501
+        :type created_assets: list[Asset]
         """
 
-        self._last_proposed = last_proposed
+        self._created_assets = created_assets
 
     @property
     def participation(self):
         """Gets the participation of this Account.  # noqa: E501
 
-        participation keys  # noqa: E501
+        AccountParticipation describes the parameters used by this account in consensus protocol.  # noqa: E501
 
         :return: The participation of this Account.  # noqa: E501
         :rtype: AccountParticipation
@@ -325,7 +394,7 @@ class Account(object):
     def participation(self, participation):
         """Sets the participation of this Account.
 
-        participation keys  # noqa: E501
+        AccountParticipation describes the parameters used by this account in consensus protocol.  # noqa: E501
 
         :param participation: The participation of this Account.  # noqa: E501
         :type participation: AccountParticipation
@@ -334,50 +403,494 @@ class Account(object):
         self._participation = participation
 
     @property
-    def pending(self):
-        """Gets the pending of this Account.  # noqa: E501
+    def pending_rewards(self):
+        """Gets the pending_rewards of this Account.  # noqa: E501
 
-        a pending transaction  # noqa: E501
+        amount of MicroAlgos of pending rewards in this account.  # noqa: E501
 
-        :return: The pending of this Account.  # noqa: E501
-        :rtype: object
+        :return: The pending_rewards of this Account.  # noqa: E501
+        :rtype: int
         """
-        return self._pending
+        return self._pending_rewards
 
-    @pending.setter
-    def pending(self, pending):
-        """Sets the pending of this Account.
+    @pending_rewards.setter
+    def pending_rewards(self, pending_rewards):
+        """Sets the pending_rewards of this Account.
 
-        a pending transaction  # noqa: E501
+        amount of MicroAlgos of pending rewards in this account.  # noqa: E501
 
-        :param pending: The pending of this Account.  # noqa: E501
-        :type pending: object
+        :param pending_rewards: The pending_rewards of this Account.  # noqa: E501
+        :type pending_rewards: int
         """
 
-        self._pending = pending
+        self._pending_rewards = pending_rewards
 
     @property
-    def txn_id(self):
-        """Gets the txn_id of this Account.  # noqa: E501
+    def reward_base(self):
+        """Gets the reward_base of this Account.  # noqa: E501
 
-        a transaction id  # noqa: E501
+        \\[ebase\\] used as part of the rewards computation. Only applicable to accounts which are participating.  # noqa: E501
 
-        :return: The txn_id of this Account.  # noqa: E501
+        :return: The reward_base of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._reward_base
+
+    @reward_base.setter
+    def reward_base(self, reward_base):
+        """Sets the reward_base of this Account.
+
+        \\[ebase\\] used as part of the rewards computation. Only applicable to accounts which are participating.  # noqa: E501
+
+        :param reward_base: The reward_base of this Account.  # noqa: E501
+        :type reward_base: int
+        """
+
+        self._reward_base = reward_base
+
+    @property
+    def rewards(self):
+        """Gets the rewards of this Account.  # noqa: E501
+
+        \\[ern\\] total rewards of MicroAlgos the account has received, including pending rewards.  # noqa: E501
+
+        :return: The rewards of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._rewards
+
+    @rewards.setter
+    def rewards(self, rewards):
+        """Sets the rewards of this Account.
+
+        \\[ern\\] total rewards of MicroAlgos the account has received, including pending rewards.  # noqa: E501
+
+        :param rewards: The rewards of this Account.  # noqa: E501
+        :type rewards: int
+        """
+
+        self._rewards = rewards
+
+    @property
+    def round(self):
+        """Gets the round of this Account.  # noqa: E501
+
+        The round for which this information is relevant.  # noqa: E501
+
+        :return: The round of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._round
+
+    @round.setter
+    def round(self, round):
+        """Sets the round of this Account.
+
+        The round for which this information is relevant.  # noqa: E501
+
+        :param round: The round of this Account.  # noqa: E501
+        :type round: int
+        """
+
+        self._round = round
+
+    @property
+    def status(self):
+        """Gets the status of this Account.  # noqa: E501
+
+        \\[onl\\] delegation status of the account's MicroAlgos * Offline - indicates that the associated account is delegated. *  Online  - indicates that the associated account used as part of the delegation pool. *   Not Participating - indicates that the associated account is neither a delegator nor a delegate.  # noqa: E501
+
+        :return: The status of this Account.  # noqa: E501
         :rtype: str
         """
-        return self._txn_id
+        return self._status
 
-    @txn_id.setter
-    def txn_id(self, txn_id):
-        """Sets the txn_id of this Account.
+    @status.setter
+    def status(self, status):
+        """Sets the status of this Account.
 
-        a transaction id  # noqa: E501
+        \\[onl\\] delegation status of the account's MicroAlgos * Offline - indicates that the associated account is delegated. *  Online  - indicates that the associated account used as part of the delegation pool. *   Not Participating - indicates that the associated account is neither a delegator nor a delegate.  # noqa: E501
 
-        :param txn_id: The txn_id of this Account.  # noqa: E501
-        :type txn_id: str
+        :param status: The status of this Account.  # noqa: E501
+        :type status: str
         """
 
-        self._txn_id = txn_id
+        self._status = status
+
+    @property
+    def sig_type(self):
+        """Gets the sig_type of this Account.  # noqa: E501
+
+        Indicates what type of signature is used by this account, must be one of: * sig * msig * lsig * pqsig  # noqa: E501
+
+        :return: The sig_type of this Account.  # noqa: E501
+        :rtype: str
+        """
+        return self._sig_type
+
+    @sig_type.setter
+    def sig_type(self, sig_type):
+        """Sets the sig_type of this Account.
+
+        Indicates what type of signature is used by this account, must be one of: * sig * msig * lsig * pqsig  # noqa: E501
+
+        :param sig_type: The sig_type of this Account.  # noqa: E501
+        :type sig_type: str
+        """
+        allowed_values = ["sig", "msig", "lsig", "pqsig"]  # noqa: E501
+        if sig_type not in allowed_values:  # noqa: E501
+            raise ValueError(
+                "Invalid value for `sig_type` ({0}), must be one of {1}".format(  # noqa: E501
+                    sig_type, allowed_values
+                )
+            )
+
+        self._sig_type = sig_type
+
+    @property
+    def auth_addr(self):
+        """Gets the auth_addr of this Account.  # noqa: E501
+
+        \\[spend\\] the address against which signing should be checked. If empty, the address of the current account is used. This field can be updated in any transaction by setting the RekeyTo field.  # noqa: E501
+
+        :return: The auth_addr of this Account.  # noqa: E501
+        :rtype: str
+        """
+        return self._auth_addr
+
+    @auth_addr.setter
+    def auth_addr(self, auth_addr):
+        """Sets the auth_addr of this Account.
+
+        \\[spend\\] the address against which signing should be checked. If empty, the address of the current account is used. This field can be updated in any transaction by setting the RekeyTo field.  # noqa: E501
+
+        :param auth_addr: The auth_addr of this Account.  # noqa: E501
+        :type auth_addr: str
+        """
+
+        self._auth_addr = auth_addr
+
+    @property
+    def apps_total_extra_pages(self):
+        """Gets the apps_total_extra_pages of this Account.  # noqa: E501
+
+        \\[teap\\] the sum of all extra application program pages for this account.  # noqa: E501
+
+        :return: The apps_total_extra_pages of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._apps_total_extra_pages
+
+    @apps_total_extra_pages.setter
+    def apps_total_extra_pages(self, apps_total_extra_pages):
+        """Sets the apps_total_extra_pages of this Account.
+
+        \\[teap\\] the sum of all extra application program pages for this account.  # noqa: E501
+
+        :param apps_total_extra_pages: The apps_total_extra_pages of this Account.  # noqa: E501
+        :type apps_total_extra_pages: int
+        """
+
+        self._apps_total_extra_pages = apps_total_extra_pages
+
+    @property
+    def closed_at_round(self):
+        """Gets the closed_at_round of this Account.  # noqa: E501
+
+        Round during which this account was most recently closed.  # noqa: E501
+
+        :return: The closed_at_round of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._closed_at_round
+
+    @closed_at_round.setter
+    def closed_at_round(self, closed_at_round):
+        """Sets the closed_at_round of this Account.
+
+        Round during which this account was most recently closed.  # noqa: E501
+
+        :param closed_at_round: The closed_at_round of this Account.  # noqa: E501
+        :type closed_at_round: int
+        """
+
+        self._closed_at_round = closed_at_round
+
+    @property
+    def created_at_round(self):
+        """Gets the created_at_round of this Account.  # noqa: E501
+
+        Round during which this account first appeared in a transaction.  # noqa: E501
+
+        :return: The created_at_round of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._created_at_round
+
+    @created_at_round.setter
+    def created_at_round(self, created_at_round):
+        """Sets the created_at_round of this Account.
+
+        Round during which this account first appeared in a transaction.  # noqa: E501
+
+        :param created_at_round: The created_at_round of this Account.  # noqa: E501
+        :type created_at_round: int
+        """
+
+        self._created_at_round = created_at_round
+
+    @property
+    def deleted(self):
+        """Gets the deleted of this Account.  # noqa: E501
+
+        Whether or not this account is currently closed.  # noqa: E501
+
+        :return: The deleted of this Account.  # noqa: E501
+        :rtype: bool
+        """
+        return self._deleted
+
+    @deleted.setter
+    def deleted(self, deleted):
+        """Sets the deleted of this Account.
+
+        Whether or not this account is currently closed.  # noqa: E501
+
+        :param deleted: The deleted of this Account.  # noqa: E501
+        :type deleted: bool
+        """
+
+        self._deleted = deleted
+
+    @property
+    def incentive_eligible(self):
+        """Gets the incentive_eligible of this Account.  # noqa: E501
+
+        Whether or not the account can receive block incentives if its balance is in range at proposal time.  # noqa: E501
+
+        :return: The incentive_eligible of this Account.  # noqa: E501
+        :rtype: bool
+        """
+        return self._incentive_eligible
+
+    @incentive_eligible.setter
+    def incentive_eligible(self, incentive_eligible):
+        """Sets the incentive_eligible of this Account.
+
+        Whether or not the account can receive block incentives if its balance is in range at proposal time.  # noqa: E501
+
+        :param incentive_eligible: The incentive_eligible of this Account.  # noqa: E501
+        :type incentive_eligible: bool
+        """
+
+        self._incentive_eligible = incentive_eligible
+
+    @property
+    def last_heartbeat(self):
+        """Gets the last_heartbeat of this Account.  # noqa: E501
+
+        The round in which this account last went online, or explicitly renewed their online status.  # noqa: E501
+
+        :return: The last_heartbeat of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._last_heartbeat
+
+    @last_heartbeat.setter
+    def last_heartbeat(self, last_heartbeat):
+        """Sets the last_heartbeat of this Account.
+
+        The round in which this account last went online, or explicitly renewed their online status.  # noqa: E501
+
+        :param last_heartbeat: The last_heartbeat of this Account.  # noqa: E501
+        :type last_heartbeat: int
+        """
+
+        self._last_heartbeat = last_heartbeat
+
+    @property
+    def last_proposed(self):
+        """Gets the last_proposed of this Account.  # noqa: E501
+
+        The round in which this account last proposed the block.  # noqa: E501
+
+        :return: The last_proposed of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._last_proposed
+
+    @last_proposed.setter
+    def last_proposed(self, last_proposed):
+        """Sets the last_proposed of this Account.
+
+        The round in which this account last proposed the block.  # noqa: E501
+
+        :param last_proposed: The last_proposed of this Account.  # noqa: E501
+        :type last_proposed: int
+        """
+
+        self._last_proposed = last_proposed
+
+    @property
+    def min_balance(self):
+        """Gets the min_balance of this Account.  # noqa: E501
+
+        MicroAlgo balance required by the account.  The requirement grows based on asset and application usage.  # noqa: E501
+
+        :return: The min_balance of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._min_balance
+
+    @min_balance.setter
+    def min_balance(self, min_balance):
+        """Sets the min_balance of this Account.
+
+        MicroAlgo balance required by the account.  The requirement grows based on asset and application usage.  # noqa: E501
+
+        :param min_balance: The min_balance of this Account.  # noqa: E501
+        :type min_balance: int
+        """
+
+        self._min_balance = min_balance
+
+    @property
+    def total_apps_opted_in(self):
+        """Gets the total_apps_opted_in of this Account.  # noqa: E501
+
+        The count of all applications that have been opted in, equivalent to the count of application local data (AppLocalState objects) stored in this account.  # noqa: E501
+
+        :return: The total_apps_opted_in of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._total_apps_opted_in
+
+    @total_apps_opted_in.setter
+    def total_apps_opted_in(self, total_apps_opted_in):
+        """Sets the total_apps_opted_in of this Account.
+
+        The count of all applications that have been opted in, equivalent to the count of application local data (AppLocalState objects) stored in this account.  # noqa: E501
+
+        :param total_apps_opted_in: The total_apps_opted_in of this Account.  # noqa: E501
+        :type total_apps_opted_in: int
+        """
+
+        self._total_apps_opted_in = total_apps_opted_in
+
+    @property
+    def total_assets_opted_in(self):
+        """Gets the total_assets_opted_in of this Account.  # noqa: E501
+
+        The count of all assets that have been opted in, equivalent to the count of AssetHolding objects held by this account.  # noqa: E501
+
+        :return: The total_assets_opted_in of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._total_assets_opted_in
+
+    @total_assets_opted_in.setter
+    def total_assets_opted_in(self, total_assets_opted_in):
+        """Sets the total_assets_opted_in of this Account.
+
+        The count of all assets that have been opted in, equivalent to the count of AssetHolding objects held by this account.  # noqa: E501
+
+        :param total_assets_opted_in: The total_assets_opted_in of this Account.  # noqa: E501
+        :type total_assets_opted_in: int
+        """
+
+        self._total_assets_opted_in = total_assets_opted_in
+
+    @property
+    def total_box_bytes(self):
+        """Gets the total_box_bytes of this Account.  # noqa: E501
+
+        \\[tbxb\\] The total number of bytes used by this account's app's box keys and values.  # noqa: E501
+
+        :return: The total_box_bytes of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._total_box_bytes
+
+    @total_box_bytes.setter
+    def total_box_bytes(self, total_box_bytes):
+        """Sets the total_box_bytes of this Account.
+
+        \\[tbxb\\] The total number of bytes used by this account's app's box keys and values.  # noqa: E501
+
+        :param total_box_bytes: The total_box_bytes of this Account.  # noqa: E501
+        :type total_box_bytes: int
+        """
+
+        self._total_box_bytes = total_box_bytes
+
+    @property
+    def total_boxes(self):
+        """Gets the total_boxes of this Account.  # noqa: E501
+
+        \\[tbx\\] The number of existing boxes created by this account's app.  # noqa: E501
+
+        :return: The total_boxes of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._total_boxes
+
+    @total_boxes.setter
+    def total_boxes(self, total_boxes):
+        """Sets the total_boxes of this Account.
+
+        \\[tbx\\] The number of existing boxes created by this account's app.  # noqa: E501
+
+        :param total_boxes: The total_boxes of this Account.  # noqa: E501
+        :type total_boxes: int
+        """
+
+        self._total_boxes = total_boxes
+
+    @property
+    def total_created_apps(self):
+        """Gets the total_created_apps of this Account.  # noqa: E501
+
+        The count of all apps (AppParams objects) created by this account.  # noqa: E501
+
+        :return: The total_created_apps of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._total_created_apps
+
+    @total_created_apps.setter
+    def total_created_apps(self, total_created_apps):
+        """Sets the total_created_apps of this Account.
+
+        The count of all apps (AppParams objects) created by this account.  # noqa: E501
+
+        :param total_created_apps: The total_created_apps of this Account.  # noqa: E501
+        :type total_created_apps: int
+        """
+
+        self._total_created_apps = total_created_apps
+
+    @property
+    def total_created_assets(self):
+        """Gets the total_created_assets of this Account.  # noqa: E501
+
+        The count of all assets (AssetParams objects) created by this account.  # noqa: E501
+
+        :return: The total_created_assets of this Account.  # noqa: E501
+        :rtype: int
+        """
+        return self._total_created_assets
+
+    @total_created_assets.setter
+    def total_created_assets(self, total_created_assets):
+        """Sets the total_created_assets of this Account.
+
+        The count of all assets (AssetParams objects) created by this account.  # noqa: E501
+
+        :param total_created_assets: The total_created_assets of this Account.  # noqa: E501
+        :type total_created_assets: int
+        """
+
+        self._total_created_assets = total_created_assets
 
     def dictify(self):
         """Returns the model properties as a dict"""

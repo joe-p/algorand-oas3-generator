@@ -38,7 +38,7 @@ class PendingTransactionsResponse(object):
     def top_transactions(self):
         """Gets the top_transactions of this PendingTransactionsResponse.  # noqa: E501
 
-        an array of signed transaction objects  # noqa: E501
+        An array of signed transaction objects.  # noqa: E501
 
         :return: The top_transactions of this PendingTransactionsResponse.  # noqa: E501
         :rtype: list[object]
@@ -49,7 +49,7 @@ class PendingTransactionsResponse(object):
     def top_transactions(self, top_transactions):
         """Sets the top_transactions of this PendingTransactionsResponse.
 
-        an array of signed transaction objects  # noqa: E501
+        An array of signed transaction objects.  # noqa: E501
 
         :param top_transactions: The top_transactions of this PendingTransactionsResponse.  # noqa: E501
         :type top_transactions: list[object]
@@ -61,7 +61,7 @@ class PendingTransactionsResponse(object):
     def total_transactions(self):
         """Gets the total_transactions of this PendingTransactionsResponse.  # noqa: E501
 
-        total number of transactions in the pool  # noqa: E501
+        Total number of transactions in the pool.  # noqa: E501
 
         :return: The total_transactions of this PendingTransactionsResponse.  # noqa: E501
         :rtype: int
@@ -72,7 +72,7 @@ class PendingTransactionsResponse(object):
     def total_transactions(self, total_transactions):
         """Sets the total_transactions of this PendingTransactionsResponse.
 
-        total number of transactions in the pool  # noqa: E501
+        Total number of transactions in the pool.  # noqa: E501
 
         :param total_transactions: The total_transactions of this PendingTransactionsResponse.  # noqa: E501
         :type total_transactions: int

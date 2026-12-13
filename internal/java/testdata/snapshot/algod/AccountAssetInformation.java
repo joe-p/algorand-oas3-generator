@@ -1,20 +1,18 @@
 package com.algorand.algosdk.v2.client.algod;
 
-import java.util.Date;
-
 import com.algorand.algosdk.crypto.Address;
-import com.algorand.algosdk.util.Encoder;
 import com.algorand.algosdk.v2.client.common.Client;
 import com.algorand.algosdk.v2.client.common.HttpMethod;
 import com.algorand.algosdk.v2.client.common.Query;
 import com.algorand.algosdk.v2.client.common.QueryData;
 import com.algorand.algosdk.v2.client.common.Response;
-import com.algorand.algosdk.v2.client.common.Utils;
-import com.algorand.algosdk.v2.client.model.AssetHolding;
+import com.algorand.algosdk.v2.client.model.AccountAssetResponse;
 
 
 /**
- * Get account information about a given asset.
+ * Given a specific account public key and asset ID, this call returns the
+ * account's asset holding and asset parameters (if either exist). Asset parameters
+ * will only be returned if the provided address is the asset's creator.
  * /v2/accounts/{address}/assets/{asset-id}
  */
 public class AccountAssetInformation extends Query {
@@ -32,39 +30,15 @@ public class AccountAssetInformation extends Query {
         this.assetId = assetId;
     }
 
-    /**
-     * Include results after the given time.
-     */
-    public AccountAssetInformation afterTime(Date afterTime) {
-        addQuery("after-time", Utils.getDateString(afterTime));
-        return this;
-    }
-
-    /**
-     * Specifies a prefix which must be contained in the note field.
-     */
-    public AccountAssetInformation notePrefix(byte[] notePrefix) {
-        addQuery("note-prefix", Encoder.encodeToBase64(notePrefix));
-        return this;
-    }
-
-    /**
-     * Round to look up.
-     */
-    public AccountAssetInformation round(Long round) {
-        addQuery("round", String.valueOf(round));
-        return this;
-    }
-
    /**
     * Execute the query.
     * @return the query response object.
     * @throws Exception
     */
     @Override
-    public Response<AssetHolding> execute() throws Exception {
-        Response<AssetHolding> resp = baseExecute();
-        resp.setValueType(AssetHolding.class);
+    public Response<AccountAssetResponse> execute() throws Exception {
+        Response<AccountAssetResponse> resp = baseExecute();
+        resp.setValueType(AccountAssetResponse.class);
         return resp;
     }
 
@@ -77,9 +51,9 @@ public class AccountAssetInformation extends Query {
     * @throws Exception
     */
     @Override
-    public Response<AssetHolding> execute(String[] headers, String[] values) throws Exception {
-        Response<AssetHolding> resp = baseExecute(headers, values);
-        resp.setValueType(AssetHolding.class);
+    public Response<AccountAssetResponse> execute(String[] headers, String[] values) throws Exception {
+        Response<AccountAssetResponse> resp = baseExecute(headers, values);
+        resp.setValueType(AccountAssetResponse.class);
         return resp;
     }
 
@@ -89,9 +63,6 @@ public class AccountAssetInformation extends Query {
         }
         if (this.assetId == null) {
             throw new RuntimeException("asset-id is not set. It is a required parameter.");
-        }
-        if (!qd.queries.containsKey("round")) {
-            throw new RuntimeException("round is not set. It is a required parameter.");
         }
         addPathSegment(String.valueOf("v2"));
         addPathSegment(String.valueOf("accounts"));

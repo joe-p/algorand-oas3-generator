@@ -5,19 +5,48 @@ import java.util.Objects;
 import com.algorand.algosdk.v2.client.common.PathResponse;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+/**
+ * Describes an asset held by an account.
+ * Definition:
+ * data/basics/userBalance.go : AssetHolding
+ */
 public class AssetHolding extends PathResponse {
 
     /**
-     * number of units held
+     * (a) number of units held.
      */
     @JsonProperty("amount")
-    public Long amount;
+    public java.math.BigInteger amount;
 
     /**
-     * asset ID of the holding
+     * Asset ID of the holding.
      */
     @JsonProperty("asset-id")
     public Long assetId;
+
+    /**
+     * Whether or not the asset holding is currently deleted from its account.
+     */
+    @JsonProperty("deleted")
+    public Boolean deleted;
+
+    /**
+     * (f) whether or not the holding is frozen.
+     */
+    @JsonProperty("is-frozen")
+    public Boolean isFrozen;
+
+    /**
+     * Round during which the account opted into this asset holding.
+     */
+    @JsonProperty("opted-in-at-round")
+    public java.math.BigInteger optedInAtRound;
+
+    /**
+     * Round during which the account opted out of this asset holding.
+     */
+    @JsonProperty("opted-out-at-round")
+    public java.math.BigInteger optedOutAtRound;
 
     @Override
     public boolean equals(Object o) {
@@ -28,6 +57,10 @@ public class AssetHolding extends PathResponse {
         AssetHolding other = (AssetHolding) o;
         if (!Objects.deepEquals(this.amount, other.amount)) return false;
         if (!Objects.deepEquals(this.assetId, other.assetId)) return false;
+        if (!Objects.deepEquals(this.deleted, other.deleted)) return false;
+        if (!Objects.deepEquals(this.isFrozen, other.isFrozen)) return false;
+        if (!Objects.deepEquals(this.optedInAtRound, other.optedInAtRound)) return false;
+        if (!Objects.deepEquals(this.optedOutAtRound, other.optedOutAtRound)) return false;
 
         return true;
     }

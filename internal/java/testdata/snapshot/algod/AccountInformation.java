@@ -15,7 +15,8 @@ import com.algorand.algosdk.v2.client.model.Enums;
 
 
 /**
- * Given a specific account public key, this call returns the account's status.
+ * Given a specific account public key, this call returns the account's status,
+ * balance and spendable amounts
  * /v2/accounts/{address}
  */
 public class AccountInformation extends Query {
@@ -31,7 +32,14 @@ public class AccountInformation extends Query {
     }
 
     /**
-     * Exclude additional items.
+     * Exclude additional items from the account. Use `all` to exclude asset holdings,
+     * application local state, created asset parameters, and created application
+     * parameters. Use `created-apps-params` to exclude only the parameters of created
+     * applications (returns only application IDs). Use `created-assets-params` to
+     * exclude only the parameters of created assets (returns only asset IDs). Multiple
+     * values can be comma-separated (e.g.,
+     * `created-apps-params,created-assets-params`). Note: `all` and `none` cannot be
+     * combined with other values. Defaults to `none`.
      */
     public AccountInformation exclude(List<Enums.Exclude> exclude) {
         addQuery("exclude", StringUtils.join(exclude, ","));

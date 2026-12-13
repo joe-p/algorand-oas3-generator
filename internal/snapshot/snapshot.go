@@ -1,5 +1,7 @@
-// Package snapshot supports the generators' snapshot tests, which compare generated files with
-// a reviewed copy under the package's testdata/snapshot directory.
+// Package snapshot supports the generators' snapshot tests, which compare the files generated
+// from the specs in the sources/ submodules with a reviewed copy under the package's
+// testdata/snapshot directory. It also loads the small test spec in internal/spec/testdata,
+// whose OpenAPI 3.1 and Swagger 2.0 forms must generate the same code.
 package snapshot
 
 import (
@@ -31,6 +33,38 @@ func Load(t *testing.T, name string) *spec.API {
 		t.Fatal(err)
 	}
 	return api
+}
+
+// SourceSpecs returns the paths of the algod and indexer specs in the sources/ submodules. It
+// fails the test when the submodules are not checked out.
+func SourceSpecs(t *testing.T) (algod, indexer string) {
+	t.Helper()
+	_, file, _, _ := runtime.Caller(0)
+	repo := filepath.Join(filepath.Dir(file), "..", "..")
+	algod = filepath.Join(repo, "sources", "go-algorand", "daemon", "algod", "api", "algod.oas3.yml")
+	indexer = filepath.Join(repo, "sources", "indexer", "api", "indexer.oas2.json")
+	for _, path := range []string{algod, indexer} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("%v; run git submodule update --init sources/go-algorand sources/indexer", err)
+		}
+	}
+	return algod, indexer
+}
+
+// LoadSources parses the algod and indexer specs in the sources/ submodules with the legacy
+// settings, as the generator does for the legacy languages.
+func LoadSources(t *testing.T) (algod, indexer *spec.API) {
+	t.Helper()
+	algodPath, indexerPath := SourceSpecs(t)
+	algod, err := spec.Load(algodPath, spec.AlgodCompat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexer, err = spec.Load(indexerPath, spec.IndexerCompat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return algod, indexer
 }
 
 // ReadTree returns the files under root by slash-separated path relative to root.

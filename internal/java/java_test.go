@@ -21,12 +21,21 @@ func generateJavaTo(t *testing.T, name string) map[string]string {
 	return snapshot.ReadTree(t, javaDir(sdk))
 }
 
-// TestSnapshot checks the Java code generated for api.oas3.json against testdata/snapshot, and
-// that the Swagger 2.0 form of the spec generates the same code.
+// TestSnapshot checks the Java code generated from the specs in sources/ against
+// testdata/snapshot.
 func TestSnapshot(t *testing.T) {
-	got := generateJavaTo(t, "api.oas3.json")
-	snapshot.Check(t, "api.oas3.json", got)
-	snapshot.Compare(t, "api.oas2.json", got, generateJavaTo(t, "api.oas2.json"))
+	algod, indexer := snapshot.LoadSources(t)
+	sdk := t.TempDir()
+	if err := Generate(sdk, algod, indexer); err != nil {
+		t.Fatal(err)
+	}
+	snapshot.Check(t, "sources", snapshot.ReadTree(t, javaDir(sdk)))
+}
+
+// TestSpecForms checks that the OpenAPI 3.1 and Swagger 2.0 forms of the test spec generate the
+// same code.
+func TestSpecForms(t *testing.T) {
+	snapshot.Compare(t, "api.oas2.json", generateJavaTo(t, "api.oas3.json"), generateJavaTo(t, "api.oas2.json"))
 }
 
 // TestJavaEnumsMerge checks that regenerating Enums.java keeps the values of the existing file,
