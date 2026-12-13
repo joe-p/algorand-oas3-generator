@@ -46,7 +46,7 @@ public struct AlgodClient: Sendable {
     ///   - include: Include additional items in the response. Use `params` to include full application parameters (global state, schema, etc.). Multiple values can be comma-separated. Defaults to returning only application IDs and local state.
     ///   - limit: Maximum number of results to return.
     ///   - next: The next page of results. Use the next token provided by the previous results.
-    public func accountApplicationsInformation(address: Address, include: [Algod.Include]? = nil, limit: UInt64? = nil, next: String? = nil) async throws -> Algod.AccountApplicationsInformationResponse {
+    public func accountApplicationsInformation(address: Address, include: [Algod.AccountApplicationsInclude]? = nil, limit: UInt64? = nil, next: String? = nil) async throws -> Algod.AccountApplicationsInformationResponse {
         var query = QueryItems()
         query.add("include", include)
         query.add("limit", limit)
@@ -85,7 +85,7 @@ public struct AlgodClient: Sendable {
     /// - Parameters:
     ///   - address: An account public key.
     ///   - exclude: Exclude additional items from the account. Use `all` to exclude asset holdings, application local state, created asset parameters, and created application parameters. Use `created-apps-params` to exclude only the parameters of created applications (returns only application IDs). Use `created-assets-params` to exclude only the parameters of created assets (returns only asset IDs). Multiple values can be comma-separated (e.g., `created-apps-params,created-assets-params`). Note: `all` and `none` cannot be combined with other values. Defaults to `none`.
-    public func accountInformation(address: Address, exclude: [Algod.Exclude]? = nil) async throws -> Algod.Account {
+    public func accountInformation(address: Address, exclude: [Algod.AccountInformationExclude]? = nil) async throws -> Algod.Account {
         var query = QueryItems()
         query.add("exclude", exclude)
         let body = try await APIRequest.send(transport, method: "GET", path: "/v2/accounts/\(pathComponent(address))", query: query)
@@ -118,7 +118,7 @@ public struct AlgodClient: Sendable {
     ///   - next: A box name, in the goal app call arg form 'encoding:value', representing the earliest box name to include in results. Use the next-token from a previous response.
     ///   - prefix: A box name prefix, in the goal app call arg form 'encoding:value', to filter results by. Only boxes whose names start with this prefix will be returned.
     ///   - round: Return box data from the given round. The round must be within the node's available range.
-    public func getApplicationBoxes(applicationID: UInt64, include: [Algod.GetApplicationBoxesInclude]? = nil, limit: UInt64? = nil, max: UInt64? = nil, next: String? = nil, prefix: String? = nil, round: UInt64? = nil) async throws -> Algod.BoxesResponse {
+    public func getApplicationBoxes(applicationID: UInt64, include: [Algod.BoxesInclude]? = nil, limit: UInt64? = nil, max: UInt64? = nil, next: String? = nil, prefix: String? = nil, round: UInt64? = nil) async throws -> Algod.BoxesResponse {
         var query = QueryItems()
         query.add("include", include)
         query.add("limit", limit)
@@ -318,7 +318,7 @@ public struct AlgodClient: Sendable {
     ///   - round: A round number.
     ///   - txid: The transaction ID for which to generate a proof.
     ///   - hashtype: The type of hash function used to create the proof, must be one of: * sha512_256 * sha256
-    public func getTransactionProof(round: UInt64, txid: SHA512_256Digest, hashtype: Algod.Hashtype? = nil) async throws -> Algod.TransactionProof {
+    public func getTransactionProof(round: UInt64, txid: SHA512_256Digest, hashtype: Algod.ProofHashType? = nil) async throws -> Algod.TransactionProof {
         var query = QueryItems()
         query.add("hashtype", hashtype)
         let body = try await APIRequest.send(transport, method: "GET", path: "/v2/blocks/\(pathComponent(round))/transactions/\(pathComponent(txid))/proof", query: query)

@@ -4,11 +4,7 @@ import Foundation
 import AlgorandProtocol
 
 extension Algod {
-    /// Indicates what type of signature is used by this account, must be one of:
-    /// * sig
-    /// * msig
-    /// * lsig
-    /// * pqsig
+    /// The kind of signature that authorizes an account's transactions.
     public struct SigType: WireStringEnum {
         public var rawValue: String
 
@@ -16,9 +12,13 @@ extension Algod {
             self.rawValue = rawValue
         }
 
+        /// An Ed25519 signature.
         public static let sig = SigType(rawValue: "sig")
+        /// A multisignature.
         public static let msig = SigType(rawValue: "msig")
+        /// A logic signature.
         public static let lsig = SigType(rawValue: "lsig")
+        /// A salted-key signature, which is tagged with its signature scheme.
         public static let pqsig = SigType(rawValue: "pqsig")
     }
 }

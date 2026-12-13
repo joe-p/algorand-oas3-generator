@@ -131,6 +131,20 @@ func TestNormalizeErrors(t *testing.T) {
 			spec:   `{"openapi": "3.1.0", "components": {"schemas": {"Account": {"type": "object", "properties": {"status": {"type": "string"}}}}}}`,
 			compat: Compat{ignoredEnums: []string{"Account.status"}},
 		},
+		"inlined enum schema without an enum": {
+			spec:   `{"openapi": "3.1.0", "components": {"schemas": {"Kind": {"type": "string"}}}}`,
+			compat: Compat{inlinedEnumSchemas: []string{"Kind"}},
+		},
+		"shared parameter without a component": {
+			spec: `{"openapi": "3.1.0", "paths": {"/x": {"get": {"parameters": [{"name": "format", "in": "query"}]}}},
+				"components": {"parameters": {}}}`,
+			compat: Compat{sharedParameters: []string{"get /x format"}},
+		},
+		"shared parameter not in the operation": {
+			spec: `{"openapi": "3.1.0", "paths": {"/x": {"get": {"parameters": []}}},
+				"components": {"parameters": {"format": {"name": "format", "in": "query"}}}}`,
+			compat: Compat{sharedParameters: []string{"get /x format"}},
+		},
 		"unsupported version": {
 			spec: `{"openapi": "4.0.0"}`,
 		},
@@ -145,6 +159,39 @@ func TestNormalizeErrors(t *testing.T) {
 				t.Error("expected an error")
 			}
 		})
+	}
+}
+
+// TestInlinedEnumSchemas checks that a reference to an inlined enum schema becomes the enum with
+// the reference's description alone, that the schema is removed, and that a shared parameter
+// becomes a reference to the component parameter.
+func TestInlinedEnumSchemas(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "spec.json")
+	src := `{"openapi": "3.1.0",
+  "paths": {"/x": {"get": {"parameters": [{"name": "format", "in": "query", "schema": {"$ref": "#/components/schemas/Kind"}}]}}},
+  "components": {
+    "parameters": {"format": {"name": "format", "in": "query", "schema": {"type": "string"}}},
+    "schemas": {
+      "Kind": {"description": "schema doc", "enum": ["a"], "type": "string", "x-enum-descriptions": ["A."]},
+      "X": {"type": "object", "properties": {"k": {"$ref": "#/components/schemas/Kind", "description": "k"}}}}}}`
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := LoadDocument(path, Compat{inlinedEnumSchemas: []string{"Kind"}, sharedParameters: []string{"get /x format"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	schemas := doc.Obj("components").Obj("schemas")
+	k := schemas.Obj("X").Obj("properties").Obj("k")
+	if k.Str("description") != "k" || k.Has("x-enum-descriptions") || len(k.Arr("enum")) != 1 {
+		t.Errorf("inlined enum = %v", k.M)
+	}
+	if schemas.Has("Kind") {
+		t.Error("the inlined enum schema was kept")
+	}
+	param := doc.Obj("paths").Obj("/x").Obj("get").Arr("parameters")[0].(*Obj)
+	if param.Str("$ref") != "#/components/parameters/format" {
+		t.Errorf("shared parameter = %v", param.M)
 	}
 }
 

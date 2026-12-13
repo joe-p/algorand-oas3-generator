@@ -2,7 +2,7 @@
 
 import Foundation
 
-/// Transaction type.
+/// The type of a transaction, which decides its other fields.
 public struct TransactionType: WireStringEnum {
     public var rawValue: String
 
@@ -10,12 +10,20 @@ public struct TransactionType: WireStringEnum {
         self.rawValue = rawValue
     }
 
+    /// Payment: sends MicroAlgos.
     public static let pay = TransactionType(rawValue: "pay")
+    /// Key registration: registers participation keys, or marks the account offline or nonparticipating.
     public static let keyreg = TransactionType(rawValue: "keyreg")
+    /// Asset configuration: creates, reconfigures, or destroys an asset.
     public static let acfg = TransactionType(rawValue: "acfg")
+    /// Asset transfer: sends an asset, opts in to or out of it, or claws it back.
     public static let axfer = TransactionType(rawValue: "axfer")
+    /// Asset freeze: freezes or unfreezes an account's holding of an asset.
     public static let afrz = TransactionType(rawValue: "afrz")
+    /// Application call: creates, calls, updates, or deletes an application.
     public static let appl = TransactionType(rawValue: "appl")
+    /// State proof: records a state proof of past rounds.
     public static let stpf = TransactionType(rawValue: "stpf")
+    /// Heartbeat: shows that an online account's participation keys are in use.
     public static let hb = TransactionType(rawValue: "hb")
 }

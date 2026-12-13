@@ -1,0 +1,307 @@
+package rust
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/joe-p/algorand-oas3-generator/internal/snapshot"
+	"github.com/joe-p/algorand-oas3-generator/internal/spec"
+)
+
+var rustBuild = flag.Bool("rust", false, "build the Rust crates generated from the specs in sources/ and run their tests")
+
+func TestNames(t *testing.T) {
+	for _, c := range []struct{ in, upper, snake string }{
+		{"amount-without-pending-rewards", "AmountWithoutPendingRewards", "amount_without_pending_rewards"},
+		{"asset-id", "AssetID", "asset_id"},
+		{"tx_type", "TxType", "tx_type"},
+		{"PrevTimestamp", "PrevTimestamp", "prev_timestamp"},
+		{"KVMods", "KVMods", "kv_mods"},
+		{"URL", "URL", "url"},
+		{"url", "URL", "url"},
+		{"IDs", "IDs", "ids"},
+		{"AppID", "AppID", "app_id"},
+		{"txid", "Txid", "txid"},
+		{"PrevBlockHash512", "PrevBlockHash512", "prev_block_hash512"},
+		{"UTF8Name", "UTF8Name", "utf8_name"},
+	} {
+		if got := upperCamel(c.in); got != c.upper {
+			t.Errorf("upperCamel(%q) = %q, want %q", c.in, got, c.upper)
+		}
+		if got := snake(upperCamel(c.in)); got != c.snake {
+			t.Errorf("snake(upperCamel(%q)) = %q, want %q", c.in, got, c.snake)
+		}
+	}
+	for in, want := range map[string]string{
+		"pay": "PAY", "close-to": "CLOSE_TO", "none": "NONE", "default": "DEFAULT", "1x": "V1X", "NoOp": "NO_OP", "": "EMPTY",
+	} {
+		if got := enumCaseName(in); got != want {
+			t.Errorf("enumCaseName(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{"type": "r#type", "self": "self_", "amount": "amount", "box": "r#box"} {
+		if got := ident(in); got != want {
+			t.Errorf("ident(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestDocComment(t *testing.T) {
+	for in, want := range map[string]string{
+		"a map[uint64] of \\[x\\]":  "/// a map\\[uint64\\] of \\[x\\]\n",
+		"see [the docs](https://x)": "/// see [the docs](https://x)\n",
+		"code:\n\n    let x = 1;":   "/// code:\n///\n///    let x = 1;\n",
+		"```\nfoo[0]\n```\nafter":   "/// ```text\n/// foo[0]\n/// ```\n/// after\n",
+	} {
+		if got := docComment(in, ""); got != want {
+			t.Errorf("docComment(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestSnapshot checks the code generated from the algod and indexer specs in sources/ against
+// testdata/snapshot. The runtime files are copied verbatim, so they are left out; the scaffold
+// that Generate writes only when missing is included.
+func TestSnapshot(t *testing.T) {
+	algod, indexer := snapshot.SourceSpecs(t)
+	apis, err := buildAPIs(algod, indexer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := generateFiles(apis)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rel := range files {
+		if strings.Contains(rel, "/src/runtime/") {
+			delete(files, rel)
+		}
+	}
+	for rel, src := range scaffoldFiles(apis) {
+		files[rel] = src
+	}
+	snapshot.Check(t, "sources", files)
+}
+
+// TestGenerateKeepsScaffold checks that Generate replaces only the paths it owns.
+func TestGenerateKeepsScaffold(t *testing.T) {
+	algod, indexer := snapshot.SourceSpecs(t)
+	dir := t.TempDir()
+	keep := map[string]string{
+		"Cargo.toml":                           "# edited\n",
+		apiCrate("algod") + "/src/lib.rs":      "// edited\n",
+		apiCrate("algod") + "/src/extra.rs":    "// hand-written\n",
+		ProtocolCrate + "/src/models/stale.rs": "// removed\n",
+	}
+	for rel, src := range keep {
+		path := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Generate(dir, algod, indexer); err != nil {
+		t.Fatal(err)
+	}
+	for rel, src := range keep {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if strings.HasSuffix(rel, "stale.rs") {
+			if err == nil {
+				t.Errorf("%s was not removed", rel)
+			}
+			continue
+		}
+		if err != nil || string(data) != src {
+			t.Errorf("%s was changed: %q, %v", rel, data, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, apiCrate("indexer"), "src", "lib.rs")); err != nil {
+		t.Errorf("the missing indexer lib.rs was not written: %v", err)
+	}
+}
+
+// TestRustBuild generates the workspace from the algod and indexer specs in sources/, builds it
+// with warnings as errors, and runs the Rust tests in testdata/tests. It needs a Rust toolchain,
+// so it runs only with -rust. It also checks the crates with the reqwest feature, which needs
+// reqwest from the network or the local cargo cache.
+func TestRustBuild(t *testing.T) {
+	if !*rustBuild {
+		t.Skip("run with -rust to build the generated Rust crates")
+	}
+	algod, indexer := snapshot.SourceSpecs(t)
+
+	dir := t.TempDir()
+	if err := Generate(dir, algod, indexer); err != nil {
+		t.Fatal(err)
+	}
+	// A crate that depends on every generated crate holds the tests.
+	const testCrate = "algorand-tests"
+	workspace := filepath.Join(dir, "Cargo.toml")
+	manifest, err := os.ReadFile(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(manifest), "members = [", `members = ["`+testCrate+`", `, 1)
+	if updated == string(manifest) {
+		t.Fatal("the test crate was not added to the workspace")
+	}
+	var deps []string
+	for _, crate := range append([]string{ProtocolCrate, HTTPCrate}, apiCrate("algod"), apiCrate("indexer")) {
+		deps = append(deps, fmt.Sprintf("%s = { path = \"../%s\" }", crate, crate))
+	}
+	files := map[string]string{
+		"Cargo.toml": updated,
+		testCrate + "/Cargo.toml": "[package]\nname = \"" + testCrate + "\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n\n" +
+			"[dev-dependencies]\n" + strings.Join(deps, "\n") + "\n",
+		testCrate + "/src/lib.rs": "",
+	}
+	src, err := os.ReadFile(filepath.Join("testdata", "tests", "algorand_client.rs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files[testCrate+"/tests/algorand_client.rs"] = string(src)
+	for rel, content := range files {
+		path := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cargo := func(args ...string) (string, error) {
+		cmd := exec.Command("cargo", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "RUSTFLAGS=-Dwarnings", "CARGO_TARGET_DIR="+filepath.Join(dir, "target"))
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	out, err := cargo("test", "--workspace")
+	if err != nil {
+		t.Fatalf("cargo test: %v\n%s", err, out)
+	}
+	t.Logf("%s", out)
+
+	out, err = cargo("check", "--workspace", "--features", apiCrate("algod")+"/reqwest,"+apiCrate("indexer")+"/reqwest")
+	if err != nil {
+		t.Fatalf("cargo check with the reqwest feature: %v\n%s", err, out)
+	}
+}
+
+// TestAllOf checks which allOf forms are composed into a struct and which are rejected.
+func TestAllOf(t *testing.T) {
+	composedSchemas := map[string]bool{
+		`{"allOf": [{"$ref": "#/components/schemas/A"}]}`:                                          false,
+		`{"allOf": [{"$ref": "#/components/schemas/A"}], "properties": {"b": {"type": "string"}}}`: true,
+		`{"allOf": [{"$ref": "#/components/schemas/A"}, {"$ref": "#/components/schemas/B"}]}`:      true,
+		`{"allOf": [{"properties": {"b": {"type": "string"}}}]}`:                                   true,
+	}
+	unsupported := []string{
+		`{"allOf": [{"type": "string"}]}`,
+		`{"allOf": [{"properties": {"a": {"type": "string"}}, "additionalProperties": {"type": "string"}}]}`,
+		`{"allOf": [{"properties": {"a": {"type": "string"}}, "allOf": [{"$ref": "#/components/schemas/A"}]}]}`,
+		`{"allOf": [{"properties": {"a": {"type": "string"}}, "oneOf": []}]}`,
+	}
+	schemas := []string{
+		`"A": {"properties": {"k": {"type": "string"}}}`,
+		`"B": {"properties": {"b": {"type": "string"}}}`,
+		// Two parts that encode the same key.
+		`"Repeated": {"allOf": [{"$ref": "#/components/schemas/A"}, {"properties": {"k": {"type": "string"}}}]}`,
+	}
+	var composedNames []string
+	for src := range composedSchemas {
+		composedNames = append(composedNames, src)
+	}
+	for i, src := range composedNames {
+		schemas = append(schemas, fmt.Sprintf(`"C%d": %s`, i, src))
+	}
+	for i, src := range unsupported {
+		schemas = append(schemas, fmt.Sprintf(`"U%d": %s`, i, src))
+	}
+	root := loadTestDoc(t, `{"openapi": "3.1.0", "paths": {}, "components": {"schemas": {`+strings.Join(schemas, ",")+`}}}`)
+	components := root.Obj("components").Obj("schemas")
+	for i, src := range composedNames {
+		if got := composed(components.Obj(fmt.Sprintf("C%d", i))); got != composedSchemas[src] {
+			t.Errorf("composed(%s) = %t, want %t", src, got, composedSchemas[src])
+		}
+	}
+	for i, src := range unsupported {
+		if err := checkSupported(components.Obj(fmt.Sprintf("U%d", i))); err == nil {
+			t.Errorf("checkSupported(%s) accepted an unsupported allOf", src)
+		}
+	}
+
+	b := newTestBuilder(root)
+	err := b.schemaModel("Repeated", components.Obj("Repeated"))
+	if err == nil || !strings.Contains(err.Error(), "key k is declared by both A and allOf[1]") {
+		t.Errorf("schemaModel with a repeated key: got %v", err)
+	}
+}
+
+// TestRecursion checks that a struct containing itself is accepted through a Vec and rejected
+// without one, since Rust cannot lay it out.
+func TestRecursion(t *testing.T) {
+	root := loadTestDoc(t, `{"openapi": "3.1.0", "paths": {}, "components": {"schemas": {
+		"Tree": {"properties": {"children": {"type": "array", "items": {"$ref": "#/components/schemas/Tree"}}}},
+		"Loop": {"properties": {"next": {"$ref": "#/components/schemas/Loop"}}}}}}`)
+	components := root.Obj("components").Obj("schemas")
+	for name, ok := range map[string]bool{"Tree": true, "Loop": false} {
+		b := newTestBuilder(root)
+		if err := b.schemaModel(name, components.Obj(name)); err != nil {
+			t.Fatal(err)
+		}
+		err := checkRecursion(b.api)
+		if ok && err != nil || !ok && (err == nil || !strings.Contains(err.Error(), "Loop -> Loop")) {
+			t.Errorf("checkRecursion(%s) = %v", name, err)
+		}
+	}
+}
+
+// TestReservedNames checks that a schema named like a type the generated code uses is an error,
+// and that an inline enum with such a name takes its fallback name.
+func TestReservedNames(t *testing.T) {
+	root := loadTestDoc(t, `{"openapi": "3.1.0", "paths": {}, "components": {"schemas": {
+		"Result": {"properties": {"a": {"type": "string"}}},
+		"Txn": {"properties": {"type": {"type": "string", "enum": ["pay"]}}}}}}`)
+	components := root.Obj("components").Obj("schemas")
+	b := newTestBuilder(root)
+	if err := b.schemaModel("Result", components.Obj("Result")); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkNames(b.api); err == nil || !strings.Contains(err.Error(), "Result") {
+		t.Errorf("checkNames accepted a struct named Result: %v", err)
+	}
+	b = newTestBuilder(root)
+	if err := b.schemaModel("Txn", components.Obj("Txn")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.api.decls["TxnType"]; !ok {
+		t.Errorf("the enum of Txn.type was not named TxnType: %v", sortedNames(b.api.decls))
+	}
+}
+
+func loadTestDoc(t *testing.T, doc string) *spec.Obj {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "spec.json")
+	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root, err := spec.LoadDocument(path, spec.AlgodNoLegacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func newTestBuilder(root *spec.Obj) *builder {
+	return &builder{root: root, api: &api{name: "test", namespace: "Test", client: "TestClient", decls: map[string]decl{}, protocol: map[string]decl{}},
+		sources: map[string]string{}, canonical: map[string]bool{}, protocol: map[string]bool{}}
+}

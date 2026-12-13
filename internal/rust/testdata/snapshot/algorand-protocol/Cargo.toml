@@ -1,0 +1,7 @@
+[package]
+name = "algorand-protocol"
+version = "0.1.0"
+edition = "2021"
+description = "Algorand's protocol structures in their canonical encoding"
+
+[dependencies]

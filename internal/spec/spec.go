@@ -64,7 +64,12 @@ func ResolvePointer(root *Obj, ref string) any { return resolvePointer(root, ref
 //     type. A description next to the $ref replaces the schema's own.
 //   - A $ref to a schema listed in Compat.untypedSchemas becomes its JSON type and
 //     description alone.
+//   - A $ref to a schema listed in Compat.inlinedEnumSchemas becomes the enum schema, without
+//     its own description and x-enum-descriptions.
+//   - Schemas whose references were inlined are removed.
 //   - Enums listed in Compat.ignoredEnums are removed.
+//   - Parameters listed in Compat.sharedParameters become references to the component
+//     parameter with the same name.
 //   - A parameter's schema keywords move onto the parameter.
 //   - A requestBody becomes a parameter with "in": "body".
 //   - A response's content becomes a single schema.
@@ -109,13 +114,15 @@ func normalize(doc *Obj, compat Compat) error {
 		inline[name] = o
 	}
 
-	for _, name := range compat.ignoredEnums {
-		schema, prop, _ := strings.Cut(name, ".")
-		p := schemas.Obj(schema).Obj("properties").Obj(prop)
-		if !p.Has("enum") {
-			return fmt.Errorf("ignored enum %s is not an enum property", name)
+	for _, name := range compat.inlinedEnumSchemas {
+		s := schemas.Obj(name)
+		if s == nil || !s.Has("enum") || s.Has("x-algorand-format") {
+			return fmt.Errorf("inlined enum schema %q is not a component enum schema without x-algorand-format", name)
 		}
-		p.Del("enum")
+		o := s.Copy()
+		o.Del("description")
+		o.Del("x-enum-descriptions")
+		inline[name] = o
 	}
 
 	rewritten, err := rewriteSchemas(doc, inline)
@@ -125,9 +132,29 @@ func normalize(doc *Obj, compat Compat) error {
 	*doc = *rewritten.(*Obj)
 	schemas = doc.Obj("components").Obj("schemas")
 
+	// Nothing refers to an inlined schema any more, and oas3to2.py drops such definitions from the
+	// legacy spec. A generator that walks every schema, such as Java's for Enums.java, would
+	// otherwise find them.
+	for name := range inline {
+		schemas.Del(name)
+	}
+
+	// Enums are ignored after references are inlined, which may have brought them in.
+	for _, name := range compat.ignoredEnums {
+		schema, prop, _ := strings.Cut(name, ".")
+		p := schemas.Obj(schema).Obj("properties").Obj(prop)
+		if !p.Has("enum") {
+			return fmt.Errorf("ignored enum %s is not an enum property", name)
+		}
+		p.Del("enum")
+	}
+	if err := shareParameters(doc, compat); err != nil {
+		return err
+	}
+
 	components := doc.Obj("components")
 	for _, name := range components.Obj("parameters").keys() {
-		if err := normalizeParameter(components.Obj("parameters").Obj(name), schemas); err != nil {
+		if err := normalizeParameter(components.Obj("parameters").Obj(name), schemas, compat.keepEncodedSchemas); err != nil {
 			return fmt.Errorf("parameter %q: %w", name, err)
 		}
 	}
@@ -139,7 +166,7 @@ func normalize(doc *Obj, compat Compat) error {
 	for _, p := range paths.keys() {
 		item := paths.Obj(p)
 		for _, param := range item.Arr("parameters") {
-			if err := normalizeParameter(param.(*Obj), schemas); err != nil {
+			if err := normalizeParameter(param.(*Obj), schemas, compat.keepEncodedSchemas); err != nil {
 				return fmt.Errorf("path %s: %w", p, err)
 			}
 		}
@@ -149,7 +176,7 @@ func normalize(doc *Obj, compat Compat) error {
 			}
 			op := item.Obj(method)
 			for _, param := range op.Arr("parameters") {
-				if err := normalizeParameter(param.(*Obj), schemas); err != nil {
+				if err := normalizeParameter(param.(*Obj), schemas, compat.keepEncodedSchemas); err != nil {
 					return fmt.Errorf("%s %s: %w", method, p, err)
 				}
 			}
@@ -192,6 +219,35 @@ func normalize(doc *Obj, compat Compat) error {
 		return err
 	}
 	return addDigestHints(doc, compat)
+}
+
+// shareParameters replaces the parameters in Compat.sharedParameters with a reference to the
+// component parameter of the same name.
+func shareParameters(doc *Obj, compat Compat) error {
+	for _, entry := range compat.sharedParameters {
+		parts := strings.SplitN(entry, " ", 3)
+		if len(parts) != 3 {
+			return fmt.Errorf("shared parameter %q is not \"method path name\"", entry)
+		}
+		method, path, name := parts[0], parts[1], parts[2]
+		if !doc.Obj("components").Obj("parameters").Has(name) {
+			return fmt.Errorf("shared parameter %q has no component parameter %s", entry, name)
+		}
+		params := doc.Obj("paths").Obj(path).Obj(method).Arr("parameters")
+		found := false
+		for i, v := range params {
+			if p, ok := v.(*Obj); ok && p.Str("name") == name && !p.Has("$ref") {
+				ref := newObj()
+				ref.Set("$ref", "#/components/parameters/"+name)
+				params[i] = ref
+				found = true
+			}
+		}
+		if !found {
+			return fmt.Errorf("shared parameter %q is not an inline parameter of the operation", entry)
+		}
+	}
+	return nil
 }
 
 // addDigestHints sets x-algorand-format Digest on the parameters in Compat.addedDigestHints. A
@@ -374,7 +430,11 @@ func rewriteSchemas(node any, inline map[string]*Obj) (any, error) {
 
 // normalizeParameter moves the keywords of a parameter's schema onto the parameter. Keywords set
 // on the parameter itself, such as x-algorand-format, take precedence.
-func normalizeParameter(param *Obj, schemas *Obj) error {
+//
+// A schema that is a $ref to a component schema is copied onto the parameter, unless keepRef is
+// true: then the parameter keeps the reference as a single-element allOf, so that a generator
+// that names types after schemas, such as Swift's, uses the component schema's name.
+func normalizeParameter(param *Obj, schemas *Obj, keepRef bool) error {
 	if param.Has("$ref") {
 		return nil
 	}
@@ -389,6 +449,13 @@ func normalizeParameter(param *Obj, schemas *Obj) error {
 		target := schemas.Obj(strings.TrimPrefix(ref, schemaRefPrefix))
 		if !strings.HasPrefix(ref, schemaRefPrefix) || target == nil {
 			return fmt.Errorf("parameter %q has unresolvable schema $ref %q", param.Str("name"), ref)
+		}
+		if keepRef {
+			part := newObj()
+			part.Set("$ref", ref)
+			param.Del("schema")
+			param.Set("allOf", []any{part})
+			return nil
 		}
 		schema = target
 	}

@@ -9,7 +9,7 @@ extension Algod {
         /// The type of hash function used to create the proof, must be one of:
         /// * sha512_256
         /// * sha256
-        public var hashtype: Hashtype
+        public var hashtype: ProofHashType
         /// Index of the transaction in the block's payset.
         public var idx: UInt64
         /// Proof of transaction membership.
@@ -20,7 +20,7 @@ extension Algod {
         public var treedepth: UInt64
 
         public init(
-            hashtype: Hashtype,
+            hashtype: ProofHashType,
             idx: UInt64,
             proof: Data,
             stibhash: Data,

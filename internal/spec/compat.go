@@ -15,6 +15,14 @@ type Compat struct {
 	// modelSkip lists component schemas and responses that do not become models, and
 	// operations (by capitalized query name) that do not become queries.
 	modelSkip []string
+	// inlinedEnumSchemas lists enum component schemas whose references are inlined, without
+	// the schema's own description and x-enum-descriptions, because the legacy spec declared
+	// those enums inline.
+	inlinedEnumSchemas []string
+	// sharedParameters lists operation parameters, as "method path name", that are replaced by
+	// a reference to the component parameter with the same name, because the legacy spec used
+	// the shared parameter there.
+	sharedParameters []string
 	// ignoredEnums lists "Schema.property" names whose enum is ignored. An enum property never
 	// gets a required JSON tag, so adding an enum to a required property would change its tag.
 	ignoredEnums []string
@@ -61,7 +69,21 @@ var AlgodCompat = Compat{
 	privateModels: []string{"GetPeersResponse"},
 	// The settings below reproduce the types of the legacy algod.oas2.json; they mirror
 	// ALGOD_NAMED_OPAQUE_SCHEMAS and ALGOD_LEGACY_OVERRIDES in go-algorand's oas3to2.py.
-	namedOpaqueSchemas:        []string{"LedgerStateDelta"},
+	namedOpaqueSchemas: []string{"LedgerStateDelta"},
+	// These mirror ALGOD_INLINED_ENUM_SCHEMAS.
+	inlinedEnumSchemas: []string{
+		"AccountApplicationsInclude", "AccountInformationExclude", "AccountStatus", "BoxesInclude",
+		"JsonResponseFormat", "PeerStatusConnectionType", "PeerStatusNetworkType", "ProofHashType",
+		"ResponseFormat", "SigType", "TransactionType",
+	},
+	// The endpoints whose msgpack response does not have the documented schema document only
+	// JSON for their format parameter; the legacy spec offered both through the shared one.
+	sharedParameters: []string{
+		"get /v2/accounts/{address} format",
+		"get /v2/accounts/{address}/applications/{application-id} format",
+		"get /v2/accounts/{address}/assets/{asset-id} format",
+		"get /v2/blocks/{round}/transactions/{txid}/proof format",
+	},
 	dropGoTypedIntegerFormats: true,
 	keptIntegerFormats: []string{
 		"get /v2/applications/{application-id}/boxes round",

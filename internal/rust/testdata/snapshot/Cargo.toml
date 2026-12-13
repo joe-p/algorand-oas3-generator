@@ -1,0 +1,3 @@
+[workspace]
+resolver = "2"
+members = ["algorand-protocol", "algorand-http", "algorand-algod", "algorand-indexer"]

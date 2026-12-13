@@ -69,7 +69,7 @@ extension Algod {
         /// * Offline - indicates that the associated account is delegated.
         /// *  Online  - indicates that the associated account used as part of the delegation pool.
         /// *   Not Participating - indicates that the associated account is neither a delegator nor a delegate.
-        public var status: Status
+        public var status: AccountStatus
         /// The count of all applications that have been opted in, equivalent to the count of application local data (AppLocalState objects) stored in this account.
         public var totalAppsOptedIn: UInt64
         /// The count of all assets that have been opted in, equivalent to the count of AssetHolding objects held by this account.
@@ -104,7 +104,7 @@ extension Algod {
             rewards: UInt64,
             round: UInt64,
             sigType: SigType? = nil,
-            status: Status,
+            status: AccountStatus,
             totalAppsOptedIn: UInt64,
             totalAssetsOptedIn: UInt64,
             totalBoxBytes: UInt64? = nil,

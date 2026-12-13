@@ -2,7 +2,7 @@
 
 import Foundation
 
-/// What the application call does besides running the approval program.
+/// What an application call does besides running the approval program.
 public struct OnCompletion: WireIntegerEnum {
     public var rawValue: UInt64
 

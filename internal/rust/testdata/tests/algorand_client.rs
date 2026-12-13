@@ -1,0 +1,510 @@
+// These tests run against the crates generated from the specs in sources/; see TestRustBuild in
+// rust_test.go.
+
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
+
+// algorand_algod re-exports the protocol and HTTP crates. Its glob import brings algod's Box
+// model, which shadows std's Box, so std's is written out in full.
+use algorand_algod::*;
+
+/// Runs a future that the stub transport completes without waiting.
+fn block_on<F: Future>(f: F) -> F::Output {
+    let mut f = std::pin::pin!(f);
+    let mut cx = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+            return v;
+        }
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn address(byte: u8) -> Address {
+    Address([byte; 32])
+}
+
+mod runtime {
+    use super::*;
+
+    #[test]
+    fn sha512_256_abc() {
+        assert_eq!(hex(&sha512_256(b"abc")), "53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23");
+    }
+
+    #[test]
+    fn zero_address() {
+        let zero = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ";
+        assert_eq!(Address::ZERO.to_string(), zero);
+        assert_eq!(zero.parse::<Address>().unwrap(), Address::ZERO);
+        assert!("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKA".parse::<Address>().is_err());
+    }
+
+    #[test]
+    fn base64() {
+        for data in [&b""[..], b"f", b"fo", b"foo", b"foob", b"fooba", b"foobar"] {
+            assert_eq!(base64_decode(&base64_encode(data)).unwrap(), data);
+        }
+        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert!(base64_decode("Zm9v!").is_none());
+    }
+
+    #[test]
+    fn json_keeps_large_integers() {
+        let v = WireValue::from_json(r#"{"a": 18446744073709551615, "b": -9223372036854775808, "c": 1.5, "d": "é😀😀"}"#.as_bytes()).unwrap();
+        assert_eq!(v.get("a"), Some(&WireValue::Uint(u64::MAX)));
+        assert_eq!(v.get("b"), Some(&WireValue::Int(i64::MIN)));
+        assert_eq!(v.get("c"), Some(&WireValue::Float(1.5)));
+        assert_eq!(v.get("d"), Some(&WireValue::String("é😀😀".into())));
+        assert_eq!(WireValue::from_json(&v.to_json()).unwrap(), v);
+        // Integers decode from floats only when exact and in range.
+        let ctx = WireContext::new(WireFormat::Json);
+        assert_eq!(u64::from_wire(&WireValue::Float(3.0), ctx), Ok(3));
+        assert!(u64::from_wire(&WireValue::Float(18446744073709551616.0), ctx).is_err());
+        assert!(u8::from_wire(&WireValue::Uint(256), ctx).is_err());
+    }
+
+    #[test]
+    fn msgpack_round_trip() {
+        let v = WireValue::Map(vec![
+            (
+                WireValue::String("b".into()),
+                WireValue::Array(vec![
+                    WireValue::Uint(0),
+                    WireValue::Uint(200),
+                    WireValue::Uint(70000),
+                    WireValue::Uint(u64::MAX),
+                    WireValue::Int(-1),
+                    WireValue::Int(-200),
+                    WireValue::Int(i64::MIN),
+                ]),
+            ),
+            (WireValue::String("a".into()), WireValue::Bytes(vec![1, 2, 3])),
+            (WireValue::Uint(7), WireValue::BinaryString(vec![0xff, 0xfe])),
+            (WireValue::String("c".into()), WireValue::Null),
+            (WireValue::String("d".into()), WireValue::Float(2.5)),
+            (WireValue::String("e".into()), WireValue::Bool(true)),
+        ]);
+        let WireValue::Map(entries) = WireValue::from_msgpack(&v.to_msgpack()).unwrap() else {
+            panic!("not a map");
+        };
+        // Canonical order: integer keys, then strings by their bytes.
+        let keys: Vec<_> = entries.iter().map(|(k, _)| k.clone()).collect();
+        let s = |k: &str| WireValue::String(k.into());
+        assert_eq!(keys, vec![WireValue::Uint(7), s("a"), s("b"), s("c"), s("d"), s("e")]);
+        let WireValue::Map(mut original) = v else { unreachable!() };
+        let mut decoded = entries;
+        original.sort();
+        decoded.sort();
+        assert_eq!(decoded, original);
+    }
+}
+
+mod canonical_models {
+    use super::*;
+
+    #[test]
+    fn zero_fields_are_omitted() {
+        let count = AlgoCount { money: 5, reward_units: 0 };
+        let mut expected = vec![0x81, 0xa3];
+        expected.extend_from_slice(b"mon");
+        expected.push(0x05);
+        assert_eq!(count.encode(WireFormat::Msgpack), expected);
+        assert_eq!(count.encode(WireFormat::Json), br#"{"mon":5}"#);
+    }
+
+    #[test]
+    fn payment_encoding() {
+        let txn = Transaction {
+            amount: 5,
+            fee: 1000,
+            first_valid: 1,
+            last_valid: 2,
+            receiver: address(2),
+            sender: address(1),
+            r#type: TransactionType::PAY,
+            ..Default::default()
+        };
+        let mut expected = vec![0x87];
+        let mut key = |s: &str, value: &[u8]| {
+            expected.push(0xa0 | s.len() as u8);
+            expected.extend_from_slice(s.as_bytes());
+            expected.extend_from_slice(value);
+        };
+        key("amt", &[0x05]);
+        key("fee", &[0xcd, 0x03, 0xe8]);
+        key("fv", &[0x01]);
+        key("lv", &[0x02]);
+        key("rcv", &[[0xc4, 32].as_slice(), &[2; 32]].concat());
+        key("snd", &[[0xc4, 32].as_slice(), &[1; 32]].concat());
+        key("type", &[[0xa3].as_slice(), b"pay"].concat());
+        assert_eq!(txn.encode(WireFormat::Msgpack), expected);
+
+        let stxn = SignedTransaction { signature: Bytes(vec![9; 64]), transaction: txn, ..Default::default() };
+        assert_eq!(SignedTransaction::decode(&stxn.encode(WireFormat::Msgpack), WireFormat::Msgpack).unwrap(), stxn);
+        // In JSON, addresses are strings and byte arrays are base64.
+        let json = WireValue::from_json(&stxn.encode(WireFormat::Json)).unwrap();
+        assert_eq!(json.get("txn").and_then(|t| t.get("snd")), Some(&WireValue::String(address(1).to_string())));
+        assert_eq!(json.get("sig"), Some(&WireValue::String(base64_encode(&[9; 64]))));
+        assert_eq!(SignedTransaction::decode(&stxn.encode(WireFormat::Json), WireFormat::Json).unwrap(), stxn);
+    }
+
+    #[test]
+    fn embedded_structs_encode_flattened() {
+        let txn = Transaction {
+            amount: 5,
+            receiver: address(2),
+            sender: address(1),
+            r#type: TransactionType::PAY,
+            ..Default::default()
+        };
+        let in_block = SignedTransactionInBlock {
+            signed_transaction: SignedTransaction { signature: Bytes(vec![9; 64]), transaction: txn, ..Default::default() },
+            apply_data: ApplyData { sender_rewards: 3, ..Default::default() },
+            has_genesis_id: true,
+            ..Default::default()
+        };
+        // The embedded structs' fields share the outer map, in canonical key order.
+        let WireValue::Map(entries) = WireValue::from_msgpack(&in_block.encode(WireFormat::Msgpack)).unwrap() else {
+            panic!("not a map");
+        };
+        let keys: Vec<_> = entries.iter().map(|(k, _)| k.clone()).collect();
+        let s = |k: &str| WireValue::String(k.into());
+        assert_eq!(keys, vec![s("hgi"), s("rs"), s("sig"), s("txn")]);
+        for format in [WireFormat::Msgpack, WireFormat::Json] {
+            assert_eq!(SignedTransactionInBlock::decode(&in_block.encode(format), format).unwrap(), in_block);
+        }
+        assert!(SignedTransactionInBlock::default().is_wire_zero());
+        assert_eq!(SignedTransactionInBlock::default().encode(WireFormat::Msgpack), vec![0x80]);
+    }
+
+    #[test]
+    fn absent_fields_decode_as_zero() {
+        let txn = Transaction::decode(br#"{"type":"pay"}"#, WireFormat::Json).unwrap();
+        assert_eq!(txn.amount, 0);
+        assert_eq!(txn.sender, Address::ZERO);
+        assert_eq!(txn.r#type, TransactionType::PAY);
+        let future = Transaction::decode(br#"{"type":"future"}"#, WireFormat::Json).unwrap();
+        assert_eq!(future.r#type.as_str(), "future");
+    }
+
+    #[test]
+    fn raw_bytes_and_map_keys() {
+        // {"ld": {3: {"\xff": {"at": 1, "bs": "\xfe"}}}, "lg": ["\xfd"]} with Go strings as msgpack str.
+        let delta = WireValue::Map(vec![
+            (
+                WireValue::String("ld".into()),
+                WireValue::Map(vec![(
+                    WireValue::Uint(3),
+                    WireValue::Map(vec![(
+                        WireValue::BinaryString(vec![0xff]),
+                        WireValue::Map(vec![
+                            (WireValue::String("at".into()), WireValue::Uint(1)),
+                            (WireValue::String("bs".into()), WireValue::BinaryString(vec![0xfe])),
+                        ]),
+                    )]),
+                )]),
+            ),
+            (WireValue::String("lg".into()), WireValue::Array(vec![WireValue::BinaryString(vec![0xfd])])),
+        ]);
+        let data = delta.to_msgpack();
+        let decoded = TxnEvalDelta::decode(&data, WireFormat::Msgpack).unwrap();
+        let value = &decoded.local_deltas[&3][&ByteString(vec![0xff])];
+        assert_eq!(value.action, 1);
+        assert_eq!(value.bytes, ByteString(vec![0xfe]));
+        assert_eq!(decoded.logs, vec![ByteString(vec![0xfd])]);
+        assert_eq!(decoded.encode(WireFormat::Msgpack), data);
+
+        // JSON has decimal-string integer keys, and plain strings.
+        let from_json =
+            TxnEvalDelta::decode(br#"{"ld":{"3":{"k":{"at":2,"ui":7}}},"lg":["hi"]}"#, WireFormat::Json).unwrap();
+        assert_eq!(from_json.local_deltas[&3][&ByteString::from("k")].uint, 7);
+        assert_eq!(from_json.logs, vec![ByteString::from("hi")]);
+    }
+}
+
+// The expected values in these tests were computed by go-algorand, from the same transactions
+// and block. Transaction IDs and block hashes are the SHA-512/256 of a prefix and the canonical
+// msgpack encoding, so matching them shows that the encoding is byte-exact. Computing such
+// identifiers is left to the SDK; the tests hash the encodings themselves.
+mod canonical_vectors {
+    use super::*;
+
+    /// The SHA-512/256 of `prefix` followed by `data`, as go-algorand's crypto.HashObj computes it.
+    fn hash(prefix: &str, data: &[u8]) -> Sha512_256Digest {
+        Sha512_256Digest::hash(&[prefix.as_bytes(), data].concat())
+    }
+
+    fn transaction_id(transaction: &Transaction) -> String {
+        hash("TX", &transaction.encode(WireFormat::Msgpack)).to_string()
+    }
+
+    /// A digest whose bytes count up from `first`.
+    fn digest(first: u8) -> Sha512_256Digest {
+        Sha512_256Digest(std::array::from_fn(|i| first + i as u8))
+    }
+
+    fn payment() -> Transaction {
+        Transaction {
+            amount: 5000,
+            fee: 1000,
+            first_valid: 100,
+            genesis_id: "testnet-v1.0".into(),
+            genesis_hash: digest(7),
+            last_valid: 1100,
+            note: Bytes(b"hello".to_vec()),
+            receiver: address(2),
+            sender: address(1),
+            r#type: TransactionType::PAY,
+            ..Default::default()
+        }
+    }
+
+    fn app_call() -> Transaction {
+        Transaction {
+            application_args: vec![Bytes(b"arg".to_vec())],
+            application_id: 1234,
+            fee: 2000,
+            first_valid: 100,
+            genesis_hash: digest(7),
+            last_valid: 1100,
+            sender: address(3),
+            r#type: TransactionType::APPL,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn digest_forms() {
+        let id: Sha512_256Digest = "XHZAISYS3IU6RDD65NYCUELPTXSUPODPAGAC7G3W22AD23WONZLA".parse().unwrap();
+        assert_eq!(id.to_string(), "XHZAISYS3IU6RDD65NYCUELPTXSUPODPAGAC7G3W22AD23WONZLA");
+        assert_eq!(Sha512_256Digest::decode(&id.encode(WireFormat::Msgpack), WireFormat::Msgpack).unwrap(), id);
+        assert_eq!(WireValue::from_json(&id.encode(WireFormat::Json)).unwrap(), WireValue::String(base64_encode(&id.0)));
+        assert!("XHZAISYS3IU6RDD65NYCUELPTXSUPODPAGAC7G3W22AD23WONZL".parse::<Sha512_256Digest>().is_err());
+        assert!(Sha512_256Digest::from_bytes(&[0; 31]).is_err());
+        // A transaction without a group omits it, and decodes it as zero.
+        let decoded = Transaction::decode(&payment().encode(WireFormat::Msgpack), WireFormat::Msgpack).unwrap();
+        assert_eq!(decoded.group, Sha512_256Digest::ZERO);
+    }
+
+    #[test]
+    fn transaction_encoding() {
+        // "TX" followed by the canonical encoding: the bytes the sender signs.
+        let signed = [b"TX".as_slice(), &payment().encode(WireFormat::Msgpack)].concat();
+        assert_eq!(base64_encode(&signed), "VFiKo2FtdM0TiKNmZWXNA+iiZnZko2dlbqx0ZXN0bmV0LXYxLjCiZ2jEIAcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmomx2zQRMpG5vdGXEBWhlbGxvo3JjdsQgAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgKjc25kxCABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAaR0eXBlo3BheQ==");
+        assert_eq!(transaction_id(&payment()), "XHZAISYS3IU6RDD65NYCUELPTXSUPODPAGAC7G3W22AD23WONZLA");
+        assert_eq!(transaction_id(&app_call()), "VIG7ILRDBZNQ7UN2LOVY5TDFFV3DAZZJ52U5THGSWSU34VLQ2A7Q");
+    }
+
+    #[test]
+    fn grouped_transaction_encoding() {
+        // With the group ID that go-algorand assigned to the two, which encodes as "grp".
+        let group = Sha512_256Digest::from_bytes(&base64_decode("AGq2N6pWeHvs+e+xD34eNIl2j84//1c8LYbSSb/4TvM=").unwrap()).unwrap();
+        let mut grouped = [payment(), app_call()];
+        for txn in &mut grouped {
+            txn.group = group;
+        }
+        let ids: Vec<_> = grouped.iter().map(transaction_id).collect();
+        assert_eq!(ids, ["Y7P2RMRZFYSVLVTNFOUMIE4DNQCMDTSUL3BSUDJM3VD5LCJZMREA", "32MORVWLMYAMJCU2VSHKFY3JUCABHCFQJVBHLQXVMA4XUGQGCJBA"]);
+    }
+
+    /// A block whose header sets most fields, holding the grouped payment and application call.
+    /// The application call issued a payment and an application call, which issued a payment.
+    const BLOCK: &str = concat!(
+        "3gAYomJpCqRlYXJuAaJmY80LuKRmZWVzxCAGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBqRmcmFjA6NnZW6sdGVz",
+        "dG5ldC12MS4womdoxCAHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJqpwYXJ0dXBkYWJzkcQgCAgICAgICAgICAgI",
+        "CAgICAgICAgICAgICAgICAgICAiicHDNBdykcHJldsQgAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISKncHJldjUx",
+        "MsRAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKVwcm90",
+        "b9lZaHR0cHM6Ly9naXRodWIuY29tL2FsZ29yYW5kZm91bmRhdGlvbi9zcGVjcy90cmVlLzIzNmRjYzE4YzljNTA3ZDc5NDgx",
+        "M2FiNzY4ZTQ2N2VhNDJkMWI0ZDmjcHJwxCAFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBaRyYXRlAqNybmQqpnJ3",
+        "Y2Fscs4AB6Ego3J3ZMQgBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwekc2VlZMQgCQoLDA0ODxAREhMUFRYXGBka",
+        "GxwdHh8gISIjJCUmJyijc3B0gQCDoW7NAQChdAehdsQDAQIDonRjzQPoonRzzmVT8QCjdHhuxCAEBQYHCAkKCwwNDg8QERIT",
+        "FBUWFxgZGhscHR4fICEiI6Z0eG4yNTbEIAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkpHR4bnOSg6NoZ2nDo3Np",
+        "Z8RAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKN0eG6J",
+        "o2FtdM0TiKNmZWXNA+iiZnZko2dycMQgAGq2N6pWeHvs+e+xD34eNIl2j84//1c8LYbSSb/4TvOibHbNBEykbm90ZcQFaGVs",
+        "bG+jcmN2xCACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAqNzbmTEIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB",
+        "AQEBAQEBpHR5cGWjcGF5g6JkdIGjaXR4koGjdHhuhqNhbXQBomZ2ZKJsds0ETKNyY3bEIAMDAwMDAwMDAwMDAwMDAwMDAwMD",
+        "AwMDAwMDAwMDAwMDo3NuZMQgRQ4jQybqi6n0LLXyUR/cn7ICU608yWidhte5yyu9fn+kdHlwZaNwYXmComR0gaNpdHiRgaN0",
+        "eG6FomZ2ZKJsds0ETKNyY3bEIAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEo3NuZMQg3usuJVv8nreOGHrvY/2M",
+        "kFGqFFN83ZgC+OknQyk/xI+kdHlwZaNwYXmjdHhuhaRhcGlkY6JmdmSibHbNBEyjc25kxCBFDiNDJuqLqfQstfJRH9yfsgJT",
+        "rTzJaJ2G17nLK71+f6R0eXBlpGFwcGyjc2lnxEACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAo3R4boikYXBhYZHEA2FyZ6RhcGlkzQTSo2ZlZc0H0KJmdmSjZ3JwxCAAarY3qlZ4e+z5",
+        "77EPfh40iXaPzj//VzwthtJJv/hO86Jsds0ETKNzbmTEIAMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDpHR5cGWk",
+        "YXBwbA==",
+    );
+
+    #[test]
+    fn block() {
+        let data = base64_decode(BLOCK).unwrap();
+        let block = Block::decode(&data, WireFormat::Msgpack).unwrap();
+        assert_eq!(block.encode(WireFormat::Msgpack), data);
+        let header_hash = hash("BH", &block.block_header.encode(WireFormat::Msgpack));
+        assert_eq!(BlockHash(header_hash.0).to_string(), "blk-FM5OYOMOPIKNBL4K7H2RQDARIQ3WRWEIA3O6UUZZROQF2MWG3H4Q");
+        assert_eq!(block.block_header.genesis_hash, digest(7));
+    }
+}
+
+#[test]
+fn on_completion() {
+    let mut call = Transaction {
+        on_completion: OnCompletion::OPT_IN,
+        application_id: 7,
+        r#type: TransactionType::APPL,
+        ..Default::default()
+    };
+    let wire = |t: &Transaction| WireValue::from_msgpack(&t.encode(WireFormat::Msgpack)).unwrap();
+    assert_eq!(wire(&call).get("apan"), Some(&WireValue::Uint(1)));
+    assert_eq!(Transaction::decode(&call.encode(WireFormat::Msgpack), WireFormat::Msgpack).unwrap().on_completion, OnCompletion::OPT_IN);
+    // NoOp is the zero value, so it is omitted.
+    call.on_completion = OnCompletion::NO_OP;
+    assert_eq!(wire(&call).get("apan"), None);
+    // A value not listed is kept.
+    let future = Transaction::decode(br#"{"apan":9,"type":"appl"}"#, WireFormat::Json).unwrap();
+    assert_eq!(future.on_completion.0, 9);
+    assert_eq!(future.on_completion.to_string(), "9");
+    assert_eq!(OnCompletion::DELETE_APPLICATION.to_string(), "DeleteApplication");
+}
+
+#[test]
+fn rest_model_required_and_optional_fields() {
+    let json = r#"{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ", "amount": 18446744073709551615,
+        "amount-without-pending-rewards": 1, "min-balance": 100000, "pending-rewards": 0, "rewards": 0,
+        "round": 10, "status": "Offline", "total-apps-opted-in": 0, "total-assets-opted-in": 0,
+        "total-created-apps": 0, "total-created-assets": 0, "unknown-field": [1, 2]}"#;
+    let account = Account::decode(json.as_bytes(), WireFormat::Json).unwrap();
+    assert_eq!(account.amount, u64::MAX);
+    assert_eq!(account.auth_addr, None);
+    assert_eq!(Account::decode(&account.encode(WireFormat::Json), WireFormat::Json).unwrap(), account);
+
+    let error = Account::decode(br#"{"address": "x"}"#, WireFormat::Json).unwrap_err();
+    assert_eq!(error.path.first().map(String::as_str), Some("Account"));
+}
+
+/// A transport that records requests and returns a fixed response.
+#[derive(Clone)]
+struct StubTransport {
+    requests: Arc<Mutex<Vec<HttpRequest>>>,
+    response: HttpResponse,
+}
+
+impl StubTransport {
+    fn new(status: u16, body: Vec<u8>) -> Self {
+        StubTransport { requests: Arc::default(), response: HttpResponse { status, headers: vec![], body } }
+    }
+
+    fn last(&self) -> HttpRequest {
+        self.requests.lock().unwrap().last().cloned().expect("no request")
+    }
+}
+
+impl HttpTransport for StubTransport {
+    fn send(&self, request: HttpRequest) -> BoxFuture<'_, Result<HttpResponse, TransportError>> {
+        self.requests.lock().unwrap().push(request);
+        let response = self.response.clone();
+        std::boxed::Box::pin(async move { Ok(response) })
+    }
+}
+
+fn query(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+mod clients {
+    use super::*;
+
+    #[test]
+    fn msgpack_operation() {
+        let block = Block {
+            block_header: BlockHeader { genesis_id: "testnet-v1.0".into(), round: 42, ..Default::default() },
+            ..Default::default()
+        };
+        let body = WireValue::Map(vec![(
+            WireValue::String("block".into()),
+            block.to_wire(WireContext::new(WireFormat::Msgpack)),
+        )])
+        .to_msgpack();
+        let transport = StubTransport::new(200, body);
+        let client = AlgodClient::with_transport(transport.clone());
+
+        let response = block_on(client.get_block(42, Default::default())).unwrap();
+        assert_eq!(response.block.block_header.round, 42);
+        assert_eq!(response.block.block_header.genesis_id, "testnet-v1.0");
+        assert_eq!(response.cert, None);
+        assert_eq!(transport.last().path, "/v2/blocks/42");
+        assert_eq!(transport.last().query, query(&[("format", "msgpack")]));
+    }
+
+    #[test]
+    fn json_operation_and_error() {
+        let transport = StubTransport::new(404, br#"{"message": "no such account"}"#.to_vec());
+        let client = AlgodClient::with_transport(transport.clone());
+        let params = AccountInformationParams { exclude: Some(vec![AccountInformationExclude::ALL]) };
+        match block_on(client.account_information(Address::ZERO, params)) {
+            Err(Error::Api(e)) => {
+                assert_eq!(e.status, 404);
+                assert_eq!(e.message.as_deref(), Some("no such account"));
+            }
+            other => panic!("expected an API error, got {:?}", other.map(|_| ())),
+        }
+        assert_eq!(transport.last().path, format!("/v2/accounts/{}", Address::ZERO));
+        // Account information is JSON only: its msgpack form is a different structure.
+        assert_eq!(transport.last().query, query(&[("exclude", "all")]));
+
+        // Transaction and group IDs are base32 in the path.
+        let id: Sha512_256Digest = "XHZAISYS3IU6RDD65NYCUELPTXSUPODPAGAC7G3W22AD23WONZLA".parse().unwrap();
+        let _ = block_on(client.get_ledger_state_delta_for_transaction_group(id));
+        assert_eq!(transport.last().path, "/v2/deltas/txn/group/XHZAISYS3IU6RDD65NYCUELPTXSUPODPAGAC7G3W22AD23WONZLA");
+        let _ = block_on(client.pending_transaction_information(id));
+        assert_eq!(transport.last().path, format!("/v2/transactions/pending/{}", id));
+    }
+
+    #[test]
+    fn raw_body() {
+        let transport = StubTransport::new(200, br#"{"txId": "abc"}"#.to_vec());
+        let client = AlgodClient::with_transport(transport.clone());
+        let response = block_on(client.raw_transaction(vec![1, 2, 3], Default::default())).unwrap();
+        assert_eq!(response.tx_id, "abc");
+        let request = transport.last();
+        assert_eq!(request.method, "POST");
+        assert_eq!(request.body, Some(vec![1, 2, 3]));
+        assert_eq!(request.headers, query(&[("Content-Type", "application/x-binary")]));
+    }
+
+    #[test]
+    fn indexer_query() {
+        use algorand_indexer::{IndexerClient, SearchForTransactionsParams, TxType};
+        let transport = StubTransport::new(200, br#"{"current-round": 5, "transactions": []}"#.to_vec());
+        let client = IndexerClient::with_transport(transport.clone());
+        let id: Sha512_256Digest = "XHZAISYS3IU6RDD65NYCUELPTXSUPODPAGAC7G3W22AD23WONZLA".parse().unwrap();
+        let params = SearchForTransactionsParams {
+            note_prefix: Some(Bytes(vec![1, 2])),
+            tx_type: Some(TxType::PAY),
+            txid: Some(id),
+            ..Default::default()
+        };
+        let response = block_on(client.search_for_transactions(params)).unwrap();
+        assert_eq!(response.current_round, 5);
+        assert_eq!(transport.last().path, "/v2/transactions");
+        assert_eq!(
+            transport.last().query,
+            query(&[("note-prefix", "AQI="), ("tx-type", "pay"), ("txid", &id.to_string())])
+        );
+        let _ = block_on(client.lookup_transaction(id));
+        assert_eq!(transport.last().path, format!("/v2/transactions/{}", id));
+    }
+
+    #[test]
+    fn url_and_path_encoding() {
+        let request = HttpRequest {
+            path: format!("/v2/applications/1/box/{}", path_component("a/b c")),
+            query: query(&[("name", "b64:A+/="), ("x y", "1")]),
+            ..Default::default()
+        };
+        assert_eq!(request.url("http://localhost:4001/"), "http://localhost:4001/v2/applications/1/box/a%2Fb%20c?name=b64%3AA%2B%2F%3D&x%20y=1");
+    }
+}

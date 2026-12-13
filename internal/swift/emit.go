@@ -73,7 +73,10 @@ func writeEnum(b *strings.Builder, d *enumDecl, in string) {
 	if len(d.values) > 0 {
 		b.WriteString("\n")
 	}
-	for _, v := range d.values {
+	for i, v := range d.values {
+		if i < len(d.docs) {
+			b.WriteString(docComment(d.docs[i], in+"    "))
+		}
 		fmt.Fprintf(b, "%s    public static let %s = %s(rawValue: %s)\n", in, enumCaseName(v), d.name, swiftString(v))
 	}
 	fmt.Fprintf(b, "%s}\n", in)

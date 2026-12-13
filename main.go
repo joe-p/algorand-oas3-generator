@@ -3,7 +3,7 @@
 //
 // Usage:
 //
-//	algorand-oas3-generator <go|java|python|swift|typescript> -sdk path/to/sdk \
+//	algorand-oas3-generator <go|java|python|rust|swift|typescript> -sdk path/to/sdk \
 //		-algod path/to/algod.oas3.yml -indexer path/to/indexer.oas2.json
 //
 // The first argument selects the SDK. Both specs are required: algod and indexer share model
@@ -20,6 +20,7 @@ import (
 	"github.com/joe-p/algorand-oas3-generator/internal/golang"
 	"github.com/joe-p/algorand-oas3-generator/internal/java"
 	"github.com/joe-p/algorand-oas3-generator/internal/python"
+	"github.com/joe-p/algorand-oas3-generator/internal/rust"
 	"github.com/joe-p/algorand-oas3-generator/internal/spec"
 	"github.com/joe-p/algorand-oas3-generator/internal/swift"
 	"github.com/joe-p/algorand-oas3-generator/internal/typescript"
@@ -35,6 +36,7 @@ var languages = map[string]generator{
 	"typescript": legacy(typescript.Generate),
 	"python":     legacy(python.Generate),
 	"swift":      swift.Generate,
+	"rust":       rust.Generate,
 }
 
 const name = "algorand-oas3-generator"

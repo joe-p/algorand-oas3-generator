@@ -1,0 +1,13 @@
+[package]
+name = "algorand-http"
+version = "0.1.0"
+edition = "2021"
+description = "The HTTP runtime of the Algorand REST API clients"
+
+[features]
+# Adds ReqwestTransport, an HttpTransport that sends requests with reqwest.
+reqwest = ["dep:reqwest"]
+
+[dependencies]
+algorand-protocol = { path = "../algorand-protocol", version = "0.1.0" }
+reqwest = { version = "0.13", optional = true }

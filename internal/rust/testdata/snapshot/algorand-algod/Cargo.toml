@@ -1,0 +1,13 @@
+[package]
+name = "algorand-algod"
+version = "0.1.0"
+edition = "2021"
+description = "A client for the Algorand algod REST API"
+
+[features]
+# Adds AlgodClient::new, which sends requests with reqwest.
+reqwest = ["algorand-http/reqwest"]
+
+[dependencies]
+algorand-protocol = { path = "../algorand-protocol", version = "0.1.0" }
+algorand-http = { path = "../algorand-http", version = "0.1.0" }

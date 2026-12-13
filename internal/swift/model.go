@@ -50,6 +50,8 @@ type enumDecl struct {
 	name   string
 	doc    string
 	values []string
+	// docs documents each value, from x-enum-descriptions, or is empty.
+	docs []string
 }
 
 // intEnumDecl is a generated open integer enum, from an integer schema with enum and
@@ -795,7 +797,7 @@ func propertyDoc(p *spec.Obj, root *spec.Obj) string {
 // enum declares a top-level enum, in the AlgorandProtocol module if protocol is true, and returns
 // its name. Enums with the same name and values, such as a property's and a parameter's, are one
 // declaration. An enum whose name is taken by a different one is named fallback instead, if
-// fallback is not empty.
+// fallback is not empty. x-enum-descriptions documents its values.
 func (b *builder) enum(name, fallback string, s *spec.Obj, protocol bool) (string, error) {
 	d := &enumDecl{name: name, doc: s.Str("description")}
 	seen := map[string]string{}
@@ -810,6 +812,13 @@ func (b *builder) enum(name, fallback string, s *spec.Obj, protocol bool) (strin
 		}
 		seen[c] = str
 		d.values = append(d.values, str)
+	}
+	docs := s.Arr("x-enum-descriptions")
+	if len(docs) != 0 && len(docs) != len(d.values) {
+		return "", fmt.Errorf("x-enum-descriptions has %d entries for %d values", len(docs), len(d.values))
+	}
+	for _, doc := range docs {
+		d.docs = append(d.docs, fmt.Sprint(doc))
 	}
 	source := "enum (" + strings.Join(d.values, ", ") + ")"
 	if prev, ok := b.sources[name]; (ok && prev != source || !validTypeName(name)) && fallback != "" {
