@@ -883,7 +883,7 @@ var reservedNames = map[string]bool{
 	"Address": true, "BlockHash": true, "ByteString": true, "WireValue": true, "WireContext": true, "WireObject": true,
 	"WireObjectBuilder": true, "WireError": true, "WireStringEnum": true, "WireConvertible": true,
 	"QueryItems": true, "APIRequest": true, "APIError": true, "HTTPTransport": true,
-	ProtocolModule: true, ClientModule: true,
+	ProtocolModule: true, HTTPModule: true, "AlgorandAlgod": true, "AlgorandIndexer": true,
 }
 
 // validTypeName reports whether a declaration can have the given name: Swift reserves some

@@ -1,7 +1,9 @@
 import Foundation
 import XCTest
 
-@testable import AlgorandClient
+@testable import AlgorandAlgod
+@testable import AlgorandHTTP
+@testable import AlgorandIndexer
 @testable import AlgorandProtocol
 
 // These tests run against the module generated from the specs in sources/; see

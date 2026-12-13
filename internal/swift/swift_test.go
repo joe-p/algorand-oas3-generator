@@ -2,6 +2,7 @@ package swift
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,16 +70,17 @@ func TestSwiftBuild(t *testing.T) {
 	if err := Generate(dir, algod, indexer); err != nil {
 		t.Fatal(err)
 	}
-	target := `        .target(name: "` + ClientModule + `", dependencies: ["` + ProtocolModule + `"]),`
-	manifest := strings.Replace(packageManifest, target, target+`
-        .testTarget(name: "`+ClientModule+`Tests", dependencies: ["`+ClientModule+`", "`+ProtocolModule+`"]),`, 1)
-	if manifest == packageManifest {
+	last := fmt.Sprintf(`.target(name: "%s", dependencies: ["%s", "%s"]),`, apiModules[len(apiModules)-1], ProtocolModule, HTTPModule)
+	deps := `"` + strings.Join(append([]string{ProtocolModule, HTTPModule}, apiModules...), `", "`) + `"`
+	manifest := strings.Replace(packageManifest(), last, last+`
+        .testTarget(name: "`+PackageName+`Tests", dependencies: [`+deps+`]),`, 1)
+	if manifest == packageManifest() {
 		t.Fatal("the test target was not added to the package manifest")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "Package.swift"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tests := filepath.Join(dir, "Tests", ClientModule+"Tests")
+	tests := filepath.Join(dir, "Tests", PackageName+"Tests")
 	if err := os.MkdirAll(tests, 0o755); err != nil {
 		t.Fatal(err)
 	}

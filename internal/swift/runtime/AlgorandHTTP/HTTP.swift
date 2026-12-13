@@ -5,7 +5,7 @@ import Foundation
 import FoundationNetworking
 #endif
 
-@_exported import AlgorandProtocol
+import AlgorandProtocol
 
 /// An HTTP request to the REST API, relative to the server's base URL.
 public struct HTTPRequest: Sendable {

@@ -23,7 +23,7 @@ What each language generates:
 | `java` | java-algorand-sdk | `src/main/java/com/algorand/algosdk/v2/client`: `model` (including the merged `Enums.java`), `algod`, `indexer`, and `common/AlgodClient.java` and `common/IndexerClient.java` |
 | `typescript` | js-algorand-sdk | `src/client/v2/{algod,indexer}/models/types.ts` (the clients are hand-written) |
 | `python` | py-algorand-sdk | `algosdk/v2client/models`: one module per model and `__init__.py` (the clients and `simulate_request.py` are hand-written) |
-| `swift` | a Swift package | `Sources/AlgorandProtocol`: `Runtime` and `Models` (`Block` and the models it uses); `Sources/AlgorandClient`: `Runtime`, and `Algod` and `Indexer`, each with its client and `Models` (see "Swift" below) |
+| `swift` | a Swift package | `Sources/AlgorandProtocol` (`Block` and the models it uses), `Sources/AlgorandHTTP`, and `Sources/AlgorandAlgod` and `Sources/AlgorandIndexer`, each with its client and `Models` (see "Swift" below) |
 
 Both `-algod` and `-indexer` are required. The two APIs share model files (see
 "Algod and indexer models" below), so generating from one spec alone would
@@ -128,10 +128,16 @@ document itself instead of using `spec.API`:
 - **Modules**: `Block` and every schema it references (such as `Transaction`
   and `SignedTransactionInBlock`) are top-level types of their own module,
   `AlgorandProtocol`, so that code working with blocks does not need the
-  clients. The other models and the clients are in `AlgorandClient`, which
-  depends on `AlgorandProtocol` and re-exports it. The roots of that module are
-  `protocolRoots` in `internal/swift/model.go`; its types share one set of
-  names with `Algod`, so a name cannot mean different types in the two modules.
+  clients. Each API is a module of its own: `AlgorandAlgod` holds
+  `AlgodClient` and the `Algod` models, and `AlgorandIndexer` holds
+  `IndexerClient` and the `Indexer` models. Both depend on `AlgorandProtocol`
+  and on `AlgorandHTTP`, the HTTP runtime they share, and re-export both, so
+  importing one API module is enough to use it. The API modules are not named
+  after their clients because Swift resolves a module-qualified name such as
+  `AlgodClient.Algod` against a type with the module's name. The roots of
+  `AlgorandProtocol` are `protocolRoots` in `internal/swift/model.go`; its
+  types share one set of names with `Algod`, so a name cannot mean different
+  types in the two modules.
 - **Encodings**: models decode from and encode to both JSON and msgpack.
   Operations that offer msgpack are requested as msgpack, which keeps the bytes
   that JSON loses (`x-algorand-lossy-json`). Go strings that may hold raw bytes
@@ -143,12 +149,13 @@ document itself instead of using `spec.API`:
 The generated modules depend only on Foundation. Their runtime is copied from
 `internal/swift/runtime`, which has a directory per module: JSON and msgpack
 coding, `Address`, and `BlockHash` go into `AlgorandProtocol`, and HTTP into
-`AlgorandClient`. The generator replaces `Runtime` and `Models` under
-`Sources/AlgorandProtocol` and `Runtime`, `Algod`, and `Indexer` under
-`Sources/AlgorandClient`, and writes a `Package.swift`, with a library product
-for each module, if the SDK directory has none. An existing `Package.swift` is
-left alone, so one written before `AlgorandProtocol` existed needs its target
-added by hand.
+`AlgorandHTTP`. The generator replaces `Runtime` and `Models` under
+`Sources/AlgorandProtocol`, `Runtime` under `Sources/AlgorandHTTP`, and the
+client file and `Models` under each API module. It writes a `Package.swift`,
+with library products for `AlgorandProtocol`, `AlgorandAlgod`, and
+`AlgorandIndexer`, if the SDK directory has none. An existing `Package.swift`
+is left alone, so one written for an earlier layout needs its targets updated
+by hand.
 
 The spec's encoding hints describe what its JSON types cannot:
 `x-algorand-format: Address` and `BlockHash`, whose msgpack and JSON forms
