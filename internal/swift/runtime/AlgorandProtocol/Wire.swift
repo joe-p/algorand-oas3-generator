@@ -209,6 +209,13 @@ public struct WireObjectBuilder {
         if !value.isWireZero { set(key, value) }
     }
 
+    /// Adds the fields of an embedded model to this map, as Go encodes an embedded struct.
+    public mutating func embed<T: WireConvertible>(_ value: T) {
+        if case .map(let fields) = value.wire(context: context) {
+            entries.append(contentsOf: fields)
+        }
+    }
+
     public var value: WireValue { .map(entries) }
 }
 

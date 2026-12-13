@@ -24,6 +24,9 @@ type field struct {
 	optional bool
 	// zero is the default value of a non-optional property of a canonical struct.
 	zero string
+	// embedded is true for a member built from an allOf $ref, whose fields are encoded in the
+	// struct's own map, as Go encodes an embedded struct. key is empty.
+	embedded bool
 }
 
 // structDecl is a generated struct, from a schema with properties.
@@ -114,9 +117,10 @@ type api struct {
 }
 
 // protocolRoots are, per API, the component schemas that the AlgorandProtocol module declares,
-// together with every schema they reference.
+// together with every schema they reference. They are the structures fixed by consensus, whose
+// encoding can only gain fields; LedgerStateDelta, a node's own structure, stays in Algod.
 var protocolRoots = map[string][]string{
-	"algod": {"Block"},
+	"algod": {"Block", "BlockCertificate", "SignedTransaction"},
 }
 
 // builder builds an api from a normalized document. Models are generated only for the schemas
@@ -324,12 +328,28 @@ func checkSupported(s *spec.Obj) error {
 			return fmt.Errorf("%s is not supported", k)
 		}
 	}
-	if all := s.Arr("allOf"); len(all) > 0 {
-		if first, ok := all[0].(*spec.Obj); len(all) > 1 || !ok || first.Str("$ref") == "" {
-			return fmt.Errorf("allOf is only supported with a single $ref")
+	for _, v := range s.Arr("allOf") {
+		part, ok := v.(*spec.Obj)
+		if !ok || part.Str("$ref") == "" && !part.Has("properties") {
+			return fmt.Errorf("allOf parts must be a $ref or an object with properties")
+		}
+		if part.Str("$ref") == "" {
+			if err := checkSupported(part); err != nil {
+				return err
+			}
+			if part.Has("allOf") || part.Has("additionalProperties") {
+				return fmt.Errorf("an inline allOf part may only declare properties")
+			}
 		}
 	}
 	return nil
+}
+
+// composed reports whether a schema is an object composed with allOf, rather than a reference
+// to another schema wrapped in a single-element allOf.
+func composed(s *spec.Obj) bool {
+	all := s.Arr("allOf")
+	return len(all) > 1 || len(all) == 1 && (schemaRef(s) == "" || s.Has("properties"))
 }
 
 // schemaRef returns the $ref of a schema, including one wrapped in a single-element allOf.
@@ -337,7 +357,7 @@ func schemaRef(s *spec.Obj) string {
 	if ref := s.Str("$ref"); ref != "" {
 		return ref
 	}
-	if all := s.Arr("allOf"); len(all) == 1 {
+	if all := s.Arr("allOf"); len(all) == 1 && !s.Has("properties") {
 		if first, ok := all[0].(*spec.Obj); ok {
 			return first.Str("$ref")
 		}
@@ -371,7 +391,7 @@ func (b *builder) resolve(s *spec.Obj, st site) (typ, zero string, err error) {
 			return "", "", fmt.Errorf("unresolvable $ref %s", ref)
 		}
 		switch {
-		case target.Has("properties"):
+		case target.Has("properties") || composed(target):
 			if err := b.schemaModel(name, target); err != nil {
 				return "", "", err
 			}
@@ -438,7 +458,7 @@ func (b *builder) resolve(s *spec.Obj, st site) (typ, zero string, err error) {
 		return "[" + elem + "]", "[]", nil
 	case "object", "":
 		switch {
-		case s.Has("properties"):
+		case s.Has("properties") || composed(s):
 			name := st.nestedName
 			if st.inArray {
 				name += "Item"
@@ -550,29 +570,115 @@ func (b *builder) schemaModel(name string, s *spec.Obj) error {
 
 // structDecl builds the struct of an object schema. protocol is true for a struct in the
 // AlgorandProtocol module. path names it in errors.
+//
+// An allOf part that references a schema becomes an embedded member, which holds that schema's
+// struct and is encoded in this struct's own map, as Go encodes an embedded struct. The
+// properties of inline parts are this struct's own. Embedded members come first, in allOf order,
+// followed by the properties sorted by key.
 func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical, protocol bool, path string) (*structDecl, error) {
-	d := &structDecl{name: name, doc: doc, canonical: canonical}
-	required := map[string]bool{}
-	for _, r := range s.Arr("required") {
-		if k, ok := r.(string); ok {
-			required[k] = true
-		}
+	if err := checkSupported(s); err != nil {
+		return nil, err
 	}
-	props := s.Obj("properties")
-	keys := append([]string(nil), props.Keys...)
-	sort.Strings(keys)
+	d := &structDecl{name: name, doc: doc, canonical: canonical}
+	type property struct {
+		p        *spec.Obj
+		required bool
+	}
+	props := map[string]property{}
+	// keys records what declares each wire key, so that two members cannot encode the same one.
+	keys := map[string]string{}
+	addKey := func(key, source string) error {
+		if prev, ok := keys[key]; ok {
+			return fmt.Errorf("key %s is declared by both %s and %s", key, prev, source)
+		}
+		keys[key] = source
+		return nil
+	}
+	addProps := func(o *spec.Obj, source string) error {
+		required := map[string]bool{}
+		for _, r := range o.Arr("required") {
+			if k, ok := r.(string); ok {
+				required[k] = true
+			}
+		}
+		if p := o.Obj("properties"); p != nil {
+			for _, key := range p.Keys {
+				if err := addKey(key, source); err != nil {
+					return err
+				}
+				props[key] = property{p.Obj(key), required[key]}
+			}
+		}
+		return nil
+	}
 	names := map[string]string{}
-	for _, key := range keys {
-		p := props.Obj(key)
+	addName := func(swiftName, source string) error {
+		if prev, ok := names[swiftName]; ok {
+			return fmt.Errorf("%s and %s would both be named %s", prev, source, swiftName)
+		}
+		names[swiftName] = source
+		return nil
+	}
+
+	for i, v := range s.Arr("allOf") {
+		part := v.(*spec.Obj)
+		ref := part.Str("$ref")
+		if ref == "" {
+			if err := addProps(part, fmt.Sprintf("allOf[%d]", i)); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if !strings.HasPrefix(ref, schemaPrefix) {
+			return nil, fmt.Errorf("unsupported $ref %s", ref)
+		}
+		embedded := ref[len(schemaPrefix):]
+		target, ok := spec.ResolvePointer(b.root, ref).(*spec.Obj)
+		if !ok {
+			return nil, fmt.Errorf("unresolvable $ref %s", ref)
+		}
+		if !target.Has("properties") && !composed(target) {
+			return nil, fmt.Errorf("allOf part %s is not an object schema", embedded)
+		}
+		wireKeys, err := b.wireKeys(target)
+		if err != nil {
+			return nil, fmt.Errorf("allOf part %s: %w", embedded, err)
+		}
+		for _, key := range wireKeys {
+			if err := addKey(key, embedded); err != nil {
+				return nil, err
+			}
+		}
+		swiftName := lowerCamel(embedded)
+		if err := addName(swiftName, "allOf part "+embedded); err != nil {
+			return nil, err
+		}
+		st := site{owner: d, path: path + "." + embedded, nestedName: embedded, canonical: canonical, protocol: protocol}
+		typ, zero, err := b.resolve(part, st)
+		if err != nil {
+			return nil, fmt.Errorf("allOf part %s: %w", embedded, err)
+		}
+		d.fields = append(d.fields, field{name: ident(swiftName), doc: target.Str("description"), typ: typ, zero: zero, embedded: true})
+	}
+	if err := addProps(s, "properties"); err != nil {
+		return nil, err
+	}
+
+	sorted := make([]string, 0, len(props))
+	for key := range props {
+		sorted = append(sorted, key)
+	}
+	sort.Strings(sorted)
+	for _, key := range sorted {
+		p, isRequired := props[key].p, props[key].required
 		goName := p.Str("x-go-name")
 		if goName == "" {
 			goName = upperCamel(key)
 		}
 		swiftName := lowerCamel(goName)
-		if prev, ok := names[swiftName]; ok {
-			return nil, fmt.Errorf("properties %s and %s would both be named %s", prev, key, swiftName)
+		if err := addName(swiftName, "property "+key); err != nil {
+			return nil, err
 		}
-		names[swiftName] = key
 		propPath := path + "." + key
 		st := site{
 			owner:      d,
@@ -593,11 +699,38 @@ func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical, pr
 			f.optional = nullable && schemaRef(p) != ""
 			f.zero = zero
 		} else {
-			f.optional = nullable || !required[key]
+			f.optional = nullable || !isRequired
 		}
 		d.fields = append(d.fields, f)
 	}
 	return d, nil
+}
+
+// wireKeys returns the keys that an object schema encodes, including those of its allOf parts.
+func (b *builder) wireKeys(s *spec.Obj) ([]string, error) {
+	var keys []string
+	for _, v := range s.Arr("allOf") {
+		part, ok := v.(*spec.Obj)
+		if !ok {
+			return nil, fmt.Errorf("invalid allOf part")
+		}
+		if ref := part.Str("$ref"); ref != "" {
+			target, ok := spec.ResolvePointer(b.root, ref).(*spec.Obj)
+			if !ok {
+				return nil, fmt.Errorf("unresolvable $ref %s", ref)
+			}
+			part = target
+		}
+		partKeys, err := b.wireKeys(part)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, partKeys...)
+	}
+	if p := s.Obj("properties"); p != nil {
+		keys = append(keys, p.Keys...)
+	}
+	return keys, nil
 }
 
 // propertyDoc returns a property's description, or the description of the schema it

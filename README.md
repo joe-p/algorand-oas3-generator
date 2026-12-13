@@ -76,7 +76,7 @@ than being dropped (see `checkSupported` in `internal/spec/parse.go`): `oneOf`,
 than a single `$ref`, `additionalProperties` with a schema (a map's value type
 would be lost), and a property with neither a type nor a `$ref` (such as one
 with only `const`). Only schemas the SDK models actually use are checked, so
-these constructs may still appear inside `x-algorand-format` or opaque schemas.
+these constructs may still appear inside `x-algorand-format` or opaque schemas. Swift, which generates those schemas in full, also accepts `allOf` composition (see "Swift" below).
 
 Python has no Java-generator template, so its models follow the
 openapi-generator style of the SDK's existing model files. Constructor
@@ -125,10 +125,20 @@ document itself instead of using `spec.API`:
   models rather than opaque values. They follow Algorand's canonical encoding:
   an absent field holds its zero value, zero values are omitted when encoding,
   and in msgpack addresses are 32 raw bytes.
-- **Modules**: `Block` and every schema it references (such as `Transaction`
-  and `SignedTransactionInBlock`) are top-level types of their own module,
-  `AlgorandProtocol`, so that code working with blocks does not need the
-  clients. Each API is a module of its own: `AlgorandAlgod` holds
+- **Composition**: a schema composed with `allOf`, which describes a Go struct
+  that embeds others, is a struct with a member for each referenced schema,
+  encoded in the struct's own map as Go encodes embedded structs. For example,
+  `SignedTransactionInBlock` has `signedTransaction` and `applyData` members and
+  its own `hasGenesisID` and `hasGenesisHash`. The properties of an inline
+  `allOf` part are the struct's own. Two parts that encode the same key are an
+  error.
+- **Modules**: the structures fixed by consensus, `Block`, `BlockCertificate`,
+  and `SignedTransaction`, and every schema they reference (such as
+  `Transaction` and `SignedTransactionInBlock`) are top-level types of their
+  own module, `AlgorandProtocol`, so that code working with blocks does not
+  need the clients. Their encoding can only gain fields, since nodes must keep
+  decoding old blocks. `LedgerStateDelta` is a node's own structure, whose
+  encoding can change, so it stays in `Algod`. Each API is a module of its own: `AlgorandAlgod` holds
   `AlgodClient` and the `Algod` models, and `AlgorandIndexer` holds
   `IndexerClient` and the `Indexer` models. Both depend on `AlgorandProtocol`
   and on `AlgorandHTTP`, the HTTP runtime they share, and re-export both, so
@@ -148,8 +158,13 @@ document itself instead of using `spec.API`:
 
 The generated modules depend only on Foundation. Their runtime is copied from
 `internal/swift/runtime`, which has a directory per module: JSON and msgpack
-coding, `Address`, and `BlockHash` go into `AlgorandProtocol`, and HTTP into
-`AlgorandHTTP`. The generator replaces `Runtime` and `Models` under
+coding, `Address`, `BlockHash`, and `Block.decodedTransactions` go into
+`AlgorandProtocol`, and HTTP into `AlgorandHTTP`. A block stores its
+transactions without the genesis ID and hash they share with it;
+`decodedTransactions` restores them, as go-algorand's
+`BlockHeader.DecodeSignedTxn` does, so that transaction IDs and signatures
+check out. The consensus versions before v16, which did not require a genesis
+hash, are listed there. The generator replaces `Runtime` and `Models` under
 `Sources/AlgorandProtocol`, `Runtime` under `Sources/AlgorandHTTP`, and the
 client file and `Models` under each API module. It writes a `Package.swift`,
 with library products for `AlgorandProtocol`, `AlgorandAlgod`, and

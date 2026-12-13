@@ -107,13 +107,17 @@ func writeStruct(b *strings.Builder, d *structDecl, in string) {
 
 	// Decoding.
 	fmt.Fprintf(b, "%spublic init(wire: WireValue, context: WireContext) throws {\n", in2)
-	obj := "o"
-	if len(d.fields) == 0 {
-		obj = "_"
+	obj := "_"
+	for _, f := range d.fields {
+		if !f.embedded {
+			obj = "o"
+		}
 	}
 	fmt.Fprintf(b, "%slet %s = try WireObject(wire, context: context, type: %s)\n", in3, obj, swiftString(d.name))
 	for _, f := range d.fields {
 		switch {
+		case f.embedded:
+			fmt.Fprintf(b, "%sself.%s = try %s(wire: wire, context: context)\n", in3, f.name, f.typ)
 		case f.optional:
 			fmt.Fprintf(b, "%sself.%s = try o.optional(%s)\n", in3, f.name, swiftString(f.key))
 		case d.canonical:
@@ -129,6 +133,8 @@ func writeStruct(b *strings.Builder, d *structDecl, in string) {
 	fmt.Fprintf(b, "%svar o = WireObjectBuilder(context: context.model(canonical: %t))\n", in3, d.canonical)
 	for _, f := range d.fields {
 		switch {
+		case f.embedded:
+			fmt.Fprintf(b, "%so.embed(%s)\n", in3, f.name)
 		case f.optional:
 			fmt.Fprintf(b, "%so.setIfPresent(%s, %s)\n", in3, swiftString(f.key), f.name)
 		case d.canonical:

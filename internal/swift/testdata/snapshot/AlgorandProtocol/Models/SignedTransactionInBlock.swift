@@ -7,133 +7,49 @@ import Foundation
 /// A protocol structure in Algorand's canonical encoding: an absent field holds its zero
 /// value, and fields holding their zero values are omitted when encoding.
 public struct SignedTransactionInBlock: Hashable, Sendable, WireConvertible {
-    /// Asset closing amount sent to the asset-close-to account.
-    public var assetClosingAmount: UInt64 = 0
-    /// Application index created by this transaction.
-    public var applicationIndex: UInt64 = 0
-    /// Closing amount in microAlgos sent to the close-remainder-to account.
-    public var closingAmount: UInt64 = 0
-    /// Asset index created by this transaction.
-    public var configAsset: UInt64 = 0
-    /// Application evaluation delta stored in transaction apply data.
-    public var evalDelta: TxnEvalDelta = .init()
-    /// True if the transaction specified a genesis hash matching the block's genesis hash.
+    /// A signed transaction.
+    public var signedTransaction: SignedTransaction = .init()
+    /// Results of applying a transaction to the ledger, such as rewards and closing amounts.
+    public var applyData: ApplyData = .init()
+    /// True if the block omits the transaction's genesis hash, which matched the block's, and the block's consensus version does not require one. Under versions that require a genesis hash, the block omits every transaction's genesis hash without setting this flag.
     public var hasGenesisHash: Bool = false
-    /// True if the transaction specified a genesis ID matching the block's genesis ID.
+    /// True if the block omits the transaction's genesis ID, which matched the block's.
     public var hasGenesisID: Bool = false
-    /// LogicSig program and optional delegation signature.
-    public var logicSig: LogicSignature = .init()
-    /// Multisig signature structure.
-    public var multisig: MultisigSignature = .init()
-    /// Salted-key (post-quantum or hashed-key) signature structure.
-    public var saltedKeySig: SaltedKeySignature = .init()
-    /// Rewards applied to the close-remainder-to account, in microAlgos.
-    public var closeRewards: UInt64 = 0
-    /// Rewards applied to the receiver account, in microAlgos.
-    public var receiverRewards: UInt64 = 0
-    /// Rewards applied to the sender account, in microAlgos.
-    public var senderRewards: UInt64 = 0
-    /// Authorizing address used to verify the transaction signature when the account is rekeyed.
-    public var authAddr: Address = .zero
-    /// Ed25519 signature.
-    public var signature: Data = Data()
-    /// An Algorand transaction in canonical wire encoding.
-    public var transaction: Transaction = .init()
 
     public init(
-        assetClosingAmount: UInt64 = 0,
-        applicationIndex: UInt64 = 0,
-        closingAmount: UInt64 = 0,
-        configAsset: UInt64 = 0,
-        evalDelta: TxnEvalDelta = .init(),
+        signedTransaction: SignedTransaction = .init(),
+        applyData: ApplyData = .init(),
         hasGenesisHash: Bool = false,
-        hasGenesisID: Bool = false,
-        logicSig: LogicSignature = .init(),
-        multisig: MultisigSignature = .init(),
-        saltedKeySig: SaltedKeySignature = .init(),
-        closeRewards: UInt64 = 0,
-        receiverRewards: UInt64 = 0,
-        senderRewards: UInt64 = 0,
-        authAddr: Address = .zero,
-        signature: Data = Data(),
-        transaction: Transaction = .init()
+        hasGenesisID: Bool = false
     ) {
-        self.assetClosingAmount = assetClosingAmount
-        self.applicationIndex = applicationIndex
-        self.closingAmount = closingAmount
-        self.configAsset = configAsset
-        self.evalDelta = evalDelta
+        self.signedTransaction = signedTransaction
+        self.applyData = applyData
         self.hasGenesisHash = hasGenesisHash
         self.hasGenesisID = hasGenesisID
-        self.logicSig = logicSig
-        self.multisig = multisig
-        self.saltedKeySig = saltedKeySig
-        self.closeRewards = closeRewards
-        self.receiverRewards = receiverRewards
-        self.senderRewards = senderRewards
-        self.authAddr = authAddr
-        self.signature = signature
-        self.transaction = transaction
     }
 
     public init(wire: WireValue, context: WireContext) throws {
         let o = try WireObject(wire, context: context, type: "SignedTransactionInBlock")
-        self.assetClosingAmount = try o.optional("aca") ?? 0
-        self.applicationIndex = try o.optional("apid") ?? 0
-        self.closingAmount = try o.optional("ca") ?? 0
-        self.configAsset = try o.optional("caid") ?? 0
-        self.evalDelta = try o.optional("dt") ?? .init()
+        self.signedTransaction = try SignedTransaction(wire: wire, context: context)
+        self.applyData = try ApplyData(wire: wire, context: context)
         self.hasGenesisHash = try o.optional("hgh") ?? false
         self.hasGenesisID = try o.optional("hgi") ?? false
-        self.logicSig = try o.optional("lsig") ?? .init()
-        self.multisig = try o.optional("msig") ?? .init()
-        self.saltedKeySig = try o.optional("pqsig") ?? .init()
-        self.closeRewards = try o.optional("rc") ?? 0
-        self.receiverRewards = try o.optional("rr") ?? 0
-        self.senderRewards = try o.optional("rs") ?? 0
-        self.authAddr = try o.optional("sgnr") ?? .zero
-        self.signature = try o.optional("sig") ?? Data()
-        self.transaction = try o.optional("txn") ?? .init()
     }
 
     public func wire(context: WireContext) -> WireValue {
         var o = WireObjectBuilder(context: context.model(canonical: true))
-        o.setIfNonZero("aca", assetClosingAmount)
-        o.setIfNonZero("apid", applicationIndex)
-        o.setIfNonZero("ca", closingAmount)
-        o.setIfNonZero("caid", configAsset)
-        o.setIfNonZero("dt", evalDelta)
+        o.embed(signedTransaction)
+        o.embed(applyData)
         o.setIfNonZero("hgh", hasGenesisHash)
         o.setIfNonZero("hgi", hasGenesisID)
-        o.setIfNonZero("lsig", logicSig)
-        o.setIfNonZero("msig", multisig)
-        o.setIfNonZero("pqsig", saltedKeySig)
-        o.setIfNonZero("rc", closeRewards)
-        o.setIfNonZero("rr", receiverRewards)
-        o.setIfNonZero("rs", senderRewards)
-        o.setIfNonZero("sgnr", authAddr)
-        o.setIfNonZero("sig", signature)
-        o.setIfNonZero("txn", transaction)
         return o.value
     }
 
     public var isWireZero: Bool {
-        guard assetClosingAmount.isWireZero else { return false }
-        guard applicationIndex.isWireZero else { return false }
-        guard closingAmount.isWireZero else { return false }
-        guard configAsset.isWireZero else { return false }
-        guard evalDelta.isWireZero else { return false }
+        guard signedTransaction.isWireZero else { return false }
+        guard applyData.isWireZero else { return false }
         guard hasGenesisHash.isWireZero else { return false }
         guard hasGenesisID.isWireZero else { return false }
-        guard logicSig.isWireZero else { return false }
-        guard multisig.isWireZero else { return false }
-        guard saltedKeySig.isWireZero else { return false }
-        guard closeRewards.isWireZero else { return false }
-        guard receiverRewards.isWireZero else { return false }
-        guard senderRewards.isWireZero else { return false }
-        guard authAddr.isWireZero else { return false }
-        guard signature.isWireZero else { return false }
-        guard transaction.isWireZero else { return false }
         return true
     }
 }

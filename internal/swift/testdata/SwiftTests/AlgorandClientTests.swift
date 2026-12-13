@@ -72,13 +72,52 @@ final class CanonicalModelTests: XCTestCase {
         key("type"); expected += [0xa3] + Array("pay".utf8)
         XCTAssertEqual([UInt8](txn.encoded(.msgpack)), expected)
 
-        let stxn = Algod.SignedTransaction(signature: Data(repeating: 9, count: 64), transaction: txn)
-        XCTAssertEqual(try Algod.SignedTransaction(data: stxn.encoded(.msgpack), format: .msgpack), stxn)
+        let stxn = SignedTransaction(signature: Data(repeating: 9, count: 64), transaction: txn)
+        XCTAssertEqual(try SignedTransaction(data: stxn.encoded(.msgpack), format: .msgpack), stxn)
         // In JSON, addresses are strings and byte arrays are base64.
         let json = try WireValue(json: stxn.encoded(.json))
         XCTAssertEqual(json["txn"]?["snd"], .string(sender.description))
         XCTAssertEqual(json["sig"], .string(Data(repeating: 9, count: 64).base64EncodedString()))
-        XCTAssertEqual(try Algod.SignedTransaction(data: stxn.encoded(.json), format: .json), stxn)
+        XCTAssertEqual(try SignedTransaction(data: stxn.encoded(.json), format: .json), stxn)
+    }
+
+    func testEmbeddedStructsEncodeFlattened() throws {
+        let txn = Transaction(amount: 5, receiver: receiver, sender: sender, type: .pay)
+        let inBlock = SignedTransactionInBlock(
+            signedTransaction: SignedTransaction(signature: Data(repeating: 9, count: 64), transaction: txn),
+            applyData: ApplyData(senderRewards: 3),
+            hasGenesisID: true)
+        // The embedded structs' fields share the outer map, in canonical key order.
+        let wire = try WireValue(msgpack: inBlock.encoded(.msgpack))
+        guard case .map(let entries) = wire else { return XCTFail("not a map") }
+        XCTAssertEqual(entries.map(\.key), [.string("hgi"), .string("rs"), .string("sig"), .string("txn")])
+        XCTAssertEqual(try SignedTransactionInBlock(data: inBlock.encoded(.msgpack), format: .msgpack), inBlock)
+        XCTAssertEqual(try SignedTransactionInBlock(data: inBlock.encoded(.json), format: .json), inBlock)
+        XCTAssertTrue(SignedTransactionInBlock().isWireZero)
+        XCTAssertEqual(SignedTransactionInBlock().encoded(.msgpack), Data([0x80]))
+    }
+
+    func testBlockRestoresGenesis() {
+        let genesisHash = Data(repeating: 7, count: 32)
+        let stripped = SignedTransactionInBlock(
+            signedTransaction: SignedTransaction(transaction: Transaction(sender: sender, type: .pay)),
+            applyData: ApplyData(closingAmount: 4))
+        var withID = stripped
+        withID.hasGenesisID = true
+        var block = Block(genesisID: "testnet-v1.0", genesisHash: genesisHash, currentProtocol: "future", transactions: [stripped, withID])
+
+        // From v16 on, the genesis hash is always restored, and the genesis ID when flagged.
+        let decoded = block.decodedTransactions
+        XCTAssertEqual(decoded.map(\.signedTransaction.transaction.genesisHash), [genesisHash, genesisHash])
+        XCTAssertEqual(decoded.map(\.signedTransaction.transaction.genesisID), ["", "testnet-v1.0"])
+        XCTAssertEqual(decoded[0].applyData.closingAmount, 4)
+
+        // Before v16, only a flagged genesis hash is restored.
+        block.currentProtocol = "https://github.com/algorand/spec/tree/a26ed78ed8f834e2b9ccb6eb7d3ee9f629a6e622"
+        XCTAssertEqual(stripped.decoded(in: block).signedTransaction.transaction.genesisHash, Data())
+        var withHash = stripped
+        withHash.hasGenesisHash = true
+        XCTAssertEqual(withHash.decoded(in: block).signedTransaction.transaction.genesisHash, genesisHash)
     }
 
     func testAbsentFieldsDecodeAsZero() throws {

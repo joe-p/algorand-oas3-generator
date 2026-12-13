@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/joe-p/algorand-oas3-generator/internal/snapshot"
+	"github.com/joe-p/algorand-oas3-generator/internal/spec"
 )
 
 var swiftBuild = flag.Bool("swift", false, "build the Swift package generated from the specs in sources/ and run its tests")
@@ -99,4 +100,63 @@ func TestSwiftBuild(t *testing.T) {
 		t.Fatalf("swift test: %v\n%s", err, out)
 	}
 	t.Logf("%s", out)
+}
+
+// TestAllOf checks which allOf forms are composed into a struct and which are rejected.
+func TestAllOf(t *testing.T) {
+	composedSchemas := map[string]bool{
+		`{"allOf": [{"$ref": "#/components/schemas/A"}]}`:                                          false,
+		`{"allOf": [{"$ref": "#/components/schemas/A"}], "properties": {"b": {"type": "string"}}}`: true,
+		`{"allOf": [{"$ref": "#/components/schemas/A"}, {"$ref": "#/components/schemas/B"}]}`:      true,
+		`{"allOf": [{"properties": {"b": {"type": "string"}}}]}`:                                   true,
+	}
+	unsupported := []string{
+		`{"allOf": [{"type": "string"}]}`,
+		`{"allOf": [{"properties": {"a": {"type": "string"}}, "additionalProperties": {"type": "string"}}]}`,
+		`{"allOf": [{"properties": {"a": {"type": "string"}}, "allOf": [{"$ref": "#/components/schemas/A"}]}]}`,
+		`{"allOf": [{"properties": {"a": {"type": "string"}}, "oneOf": []}]}`,
+	}
+	schemas := []string{
+		`"A": {"properties": {"k": {"type": "string"}}}`,
+		`"B": {"properties": {"b": {"type": "string"}}}`,
+		// Two parts that encode the same key.
+		`"Repeated": {"allOf": [{"$ref": "#/components/schemas/A"}, {"properties": {"k": {"type": "string"}}}]}`,
+	}
+	var composedNames []string
+	for src := range composedSchemas {
+		composedNames = append(composedNames, src)
+	}
+	for i, src := range composedNames {
+		schemas = append(schemas, fmt.Sprintf(`"C%d": %s`, i, src))
+	}
+	for i, src := range unsupported {
+		schemas = append(schemas, fmt.Sprintf(`"U%d": %s`, i, src))
+	}
+	path := filepath.Join(t.TempDir(), "spec.json")
+	doc := `{"openapi": "3.1.0", "paths": {}, "components": {"schemas": {` + strings.Join(schemas, ",") + `}}}`
+	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root, err := spec.LoadDocument(path, spec.AlgodNoLegacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	components := root.Obj("components").Obj("schemas")
+	for i, src := range composedNames {
+		if got := composed(components.Obj(fmt.Sprintf("C%d", i))); got != composedSchemas[src] {
+			t.Errorf("composed(%s) = %t, want %t", src, got, composedSchemas[src])
+		}
+	}
+	for i, src := range unsupported {
+		if err := checkSupported(components.Obj(fmt.Sprintf("U%d", i))); err == nil {
+			t.Errorf("checkSupported(%s) accepted an unsupported allOf", src)
+		}
+	}
+
+	b := &builder{root: root, api: &api{namespace: "Test", decls: map[string]decl{}, protocol: map[string]decl{}},
+		sources: map[string]string{}, canonical: map[string]bool{}, protocol: map[string]bool{}}
+	err = b.schemaModel("Repeated", components.Obj("Repeated"))
+	if err == nil || !strings.Contains(err.Error(), "key k is declared by both A and allOf[1]") {
+		t.Errorf("schemaModel with a repeated key: got %v", err)
+	}
 }
