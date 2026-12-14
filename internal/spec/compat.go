@@ -16,8 +16,8 @@ type Compat struct {
 	// operations (by capitalized query name) that do not become queries.
 	modelSkip []string
 	// inlinedEnumSchemas lists enum component schemas whose references are inlined, without
-	// the schema's own description and x-enum-descriptions, because the legacy spec declared
-	// those enums inline.
+	// the schema's own description, x-enum-descriptions, and x-enum-varnames, because the legacy
+	// spec declared those enums inline.
 	inlinedEnumSchemas []string
 	// sharedParameters lists operation parameters, as "method path name", that are replaced by
 	// a reference to the component parameter with the same name, because the legacy spec used

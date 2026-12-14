@@ -25,7 +25,7 @@ Use this as the review list for a new generator.
 - [ ] Enums are open; integer enums use `x-enum-varnames` / `x-enum-descriptions`; string enums use `x-enum-varnames` when present; zero case omitted
 - [ ] Enums de-duplicated by name + values, with fallback names on clash
 - [ ] `x-algorand-exclusive` property sets are one optional tagged union; zero counts as absent; more than one set fails to decode
-- [ ] `x-algorand-tagged` schemas are enums by tag value plus an `Other` case keeping every field; unused fields set fail to decode
+- [ ] `x-algorand-tagged` schemas are enums by tag value plus an `Unknown` case keeping the tag and the raw entries outside the struct's other members; unused fields set fail to decode
 - [ ] Names from `x-go-name`, else Go-initialism camel case
 - [ ] Every collision is an error (types, members, params, wire keys, enum cases, shadowing, reserved names)
 - [ ] Language-specific hazards checked (Rust: recursive structs, rustdoc doctests/links, glob-import ambiguity)
@@ -184,21 +184,33 @@ multisig merging.
 
 ## Tagged unions
 
-`tagged`, `writeTagged`, `WireObject::unused` in `wire.rs`.
+`tagged`, `taggedVariants`, `structDecl` (named form), `writeTagged`, `WireObject::unused` and
+`unused_embedded` in `wire.rs`.
 
 - `x-algorand-tagged` without a `name` on a protocol structure (`ValueDelta`) makes the schema an
   enum. `tag` names the property that references an enum (`at`, `DeltaAction`); `variants` lists,
   for each of the enum's values, the properties that value uses (zero or one; more is an error for
   now). Every enum value needs a variant, every property is the tag or used by exactly one
   variant, and the enum's `x-enum-varnames` and `x-enum-descriptions` name and document the cases.
-- Cases: a unit case for a variant without properties, a one-field case otherwise, and `Other`
-  holding every property (named from `x-go-name`) for a tag not listed. `Default` is `Other` with
-  every field zero, which is also the zero value; the case offers its tag (`delta_action`).
-- Decoding reads the tag, then for a listed one checks that the properties its case does not use
-  are zero (an error naming the key otherwise) and reads its property; any other tag gives
-  `Other`. Encoding writes the tag and the case's property unless zero.
-- With a `name`, the union would be a field of the struct beside its other properties, as
-  `Transaction`'s fields beside its header; that form is rejected until it is implemented.
+- Cases: a unit case for a variant without properties, a one-field case otherwise, and `Unknown`
+  for a tag not listed, holding the tag and `raw`: the map's entries other than the tag and the
+  keys of the struct's other members (`rawExcluded`; for `Transaction`, the header's), as decoded
+  (`WireValue::map_without`), unknown keys included. `Default` is `Unknown` with a zero tag and no
+  entries, which is also the zero value; the union offers its tag (`delta_action`).
+- Decoding reads the tag, then for a listed one checks that the members its case does not use
+  are zero (an error naming the key otherwise) and reads its member; any other tag gives
+  `Unknown`. Encoding writes the tag and the case's member unless zero, or the tag and the raw
+  entries as they are (`WireObjectBuilder::extend_raw`), so that a msgpack value with a tag added
+  later re-encodes to the same bytes. Raw entries stay in the encoding they were decoded from.
+- With a `name` (`Transaction`), the union is a field of the struct, named by `field` (else
+  `name`), placed where its first member would be. Its members are the tag, the properties its
+  variants list, and the allOf parts they name with `schema` (embedded members, decoded from the
+  whole map and encoded with `embed`); the struct keeps the other parts and properties
+  (`TransactionHeader`). A variant naming a part holds that part's struct; checking that an
+  unused part is zero decodes it from the whole map (`WireObject::unused_embedded`). The union
+  emits `from_wire_fields`, `to_wire_fields`, and `fields_are_zero` for its struct; without a
+  name, it implements `Wire` with them.
+- `x-go-name` next to an allOf `$ref` names that embedded member (`header`).
 
 ## Names
 

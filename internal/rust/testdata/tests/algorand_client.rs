@@ -121,14 +121,8 @@ mod canonical_models {
     #[test]
     fn payment_encoding() {
         let txn = Transaction {
-            amount: 5,
-            fee: 1000,
-            first_valid: 1,
-            last_valid: 2,
-            receiver: address(2),
-            sender: address(1),
-            r#type: TransactionType::PAY,
-            ..Default::default()
+            header: TransactionHeader { fee: 1000, first_valid: 1, last_valid: 2, sender: address(1), ..Default::default() },
+            fields: TransactionFields::Payment(PaymentTxnFields { amount: 5, receiver: address(2), ..Default::default() }),
         };
         let mut expected = vec![0x87];
         let mut key = |s: &str, value: &[u8]| {
@@ -157,11 +151,8 @@ mod canonical_models {
     #[test]
     fn embedded_structs_encode_flattened() {
         let txn = Transaction {
-            amount: 5,
-            receiver: address(2),
-            sender: address(1),
-            r#type: TransactionType::PAY,
-            ..Default::default()
+            header: TransactionHeader { sender: address(1), ..Default::default() },
+            fields: TransactionFields::Payment(PaymentTxnFields { amount: 5, receiver: address(2), ..Default::default() }),
         };
         let in_block = SignedTransactionInBlock {
             signed_transaction: SignedTransaction { signature: Some(Signature::Sig(Bytes(vec![9; 64]))), transaction: txn, ..Default::default() },
@@ -185,7 +176,10 @@ mod canonical_models {
 
     #[test]
     fn signed_transaction_has_at_most_one_signature() {
-        let txn = Transaction { sender: address(1), r#type: TransactionType::PAY, ..Default::default() };
+        let txn = Transaction {
+            header: TransactionHeader { sender: address(1), ..Default::default() },
+            fields: TransactionFields::Payment(PaymentTxnFields::default()),
+        };
         let msig = MultisigSignature { version: 1, threshold: 1, ..Default::default() };
         let stxn = SignedTransaction { signature: Some(Signature::Msig(msig)), transaction: txn, ..Default::default() };
         assert_eq!(stxn.signature.as_ref().unwrap().sig_type(), SigType::MSIG);
@@ -221,7 +215,10 @@ mod canonical_models {
             ResourceRef { resource: Some(holding) },
             ResourceRef::default(),
         ];
-        let txn = Transaction { access, r#type: TransactionType::APPL, ..Default::default() };
+        let txn = Transaction {
+            fields: TransactionFields::ApplicationCall(ApplicationCallTxnFields { access, ..Default::default() }),
+            ..Default::default()
+        };
         for format in [WireFormat::Msgpack, WireFormat::Json] {
             assert_eq!(Transaction::decode(&txn.encode(format), format).unwrap(), txn);
         }
@@ -273,10 +270,14 @@ mod canonical_models {
         }
         assert_eq!(ValueDelta::Delete.delta_action(), DeltaAction::DELETE);
 
-        // An action not listed here keeps every field, and so does the zero value.
-        let future = ValueDelta::decode(br#"{"at":9,"bs":"x","ui":1}"#, WireFormat::Json).unwrap();
-        assert_eq!(future, ValueDelta::Other { action: DeltaAction(9), bytes: ByteString::from("x"), uint: 1 });
-        assert_eq!(future.encode(WireFormat::Json), br#"{"at":9,"bs":"x","ui":1}"#.to_vec());
+        // An action not listed here keeps its other entries as they are, including unknown ones.
+        let future = ValueDelta::decode(br#"{"at":9,"bs":"x","new":[1]}"#, WireFormat::Json).unwrap();
+        let ValueDelta::Unknown { action, raw } = &future else {
+            panic!("not Unknown: {:?}", future);
+        };
+        assert_eq!(*action, DeltaAction(9));
+        assert_eq!(raw.get("bs"), Some(&WireValue::String("x".into())));
+        assert_eq!(future.encode(WireFormat::Json), br#"{"at":9,"bs":"x","new":[1]}"#.to_vec());
         assert!(ValueDelta::default().is_wire_zero());
         assert_eq!(ValueDelta::decode(b"{}", WireFormat::Json).unwrap(), ValueDelta::default());
 
@@ -286,13 +287,73 @@ mod canonical_models {
     }
 
     #[test]
+    fn transaction_fields_are_tagged_by_type() {
+        // Each type's fields are encoded flattened, beside the header and the type.
+        let txn = Transaction {
+            header: TransactionHeader { fee: 1000, sender: address(1), ..Default::default() },
+            fields: TransactionFields::AssetTransfer(AssetTransferTxnFields {
+                asset_amount: 3,
+                xfer_asset: 9,
+                ..Default::default()
+            }),
+        };
+        let WireValue::Map(entries) = WireValue::from_msgpack(&txn.encode(WireFormat::Msgpack)).unwrap() else {
+            panic!("not a map");
+        };
+        let keys: Vec<_> = entries.iter().map(|(k, _)| k.clone()).collect();
+        let s = |k: &str| WireValue::String(k.into());
+        assert_eq!(keys, vec![s("aamt"), s("fee"), s("snd"), s("type"), s("xaid")]);
+        for format in [WireFormat::Msgpack, WireFormat::Json] {
+            assert_eq!(Transaction::decode(&txn.encode(format), format).unwrap(), txn);
+        }
+        assert_eq!(txn.fields.transaction_type(), TransactionType::ASSET_TRANSFER);
+
+        // A heartbeat's fields are nested under hb.
+        let hb = Transaction {
+            fields: TransactionFields::Heartbeat(HeartbeatTxnFields { address: address(4), ..Default::default() }),
+            ..Default::default()
+        };
+        let json = WireValue::from_json(&hb.encode(WireFormat::Json)).unwrap();
+        assert_eq!(json.get("hb").and_then(|h| h.get("a")), Some(&WireValue::String(address(4).to_string())));
+        assert_eq!(Transaction::decode(&hb.encode(WireFormat::Json), WireFormat::Json).unwrap(), hb);
+
+        // A node rejects a transaction with fields of another type, so it fails to decode.
+        let err = Transaction::decode(br#"{"type":"pay","amt":1,"votefst":5}"#, WireFormat::Json).unwrap_err();
+        assert_eq!(err.path, vec!["Transaction".to_owned()]);
+        assert!(err.message.contains("KeyregTxnFields"), "{}", err.message);
+        let err = Transaction::decode(br#"{"type":"pay","hb":{"sd":"AQ=="}}"#, WireFormat::Json).unwrap_err();
+        assert_eq!(err.path, vec!["Transaction".to_owned(), "hb".to_owned()]);
+
+        // A type not listed keeps the entries outside the header as they are, including fields
+        // that a later type adds, so that it encodes to the same bytes.
+        let future = WireValue::Map(vec![
+            (s("amt"), WireValue::Uint(1)),
+            (s("fee"), WireValue::Uint(1000)),
+            (s("newfld"), WireValue::Bytes(vec![7; 3])),
+            (s("snd"), WireValue::Bytes(vec![1; 32])),
+            (s("type"), WireValue::String("future".into())),
+        ])
+        .to_msgpack();
+        let decoded = Transaction::decode(&future, WireFormat::Msgpack).unwrap();
+        assert_eq!(decoded.header.fee, 1000);
+        assert_eq!(decoded.header.sender, address(1));
+        let TransactionFields::Unknown { r#type, raw } = &decoded.fields else {
+            panic!("not Unknown: {:?}", decoded.fields);
+        };
+        assert_eq!(r#type.as_str(), "future");
+        assert_eq!(raw, &WireValue::Map(vec![(s("amt"), WireValue::Uint(1)), (s("newfld"), WireValue::Bytes(vec![7; 3]))]));
+        assert_eq!(decoded.encode(WireFormat::Msgpack), future);
+        assert!(Transaction::default().is_wire_zero());
+    }
+
+    #[test]
     fn absent_fields_decode_as_zero() {
         let txn = Transaction::decode(br#"{"type":"pay"}"#, WireFormat::Json).unwrap();
-        assert_eq!(txn.amount, 0);
-        assert_eq!(txn.sender, Address::ZERO);
-        assert_eq!(txn.r#type, TransactionType::PAY);
+        assert_eq!(txn.fields, TransactionFields::Payment(PaymentTxnFields::default()));
+        assert_eq!(txn.header.sender, Address::ZERO);
+        assert_eq!(txn.fields.transaction_type(), TransactionType::PAYMENT);
         let future = Transaction::decode(br#"{"type":"future"}"#, WireFormat::Json).unwrap();
-        assert_eq!(future.r#type.as_str(), "future");
+        assert_eq!(future.fields.transaction_type().as_str(), "future");
     }
 
     #[test]
@@ -352,31 +413,35 @@ mod canonical_vectors {
 
     fn payment() -> Transaction {
         Transaction {
-            amount: 5000,
-            fee: 1000,
-            first_valid: 100,
-            genesis_id: "testnet-v1.0".into(),
-            genesis_hash: digest(7),
-            last_valid: 1100,
-            note: Bytes(b"hello".to_vec()),
-            receiver: address(2),
-            sender: address(1),
-            r#type: TransactionType::PAY,
-            ..Default::default()
+            header: TransactionHeader {
+                fee: 1000,
+                first_valid: 100,
+                genesis_id: "testnet-v1.0".into(),
+                genesis_hash: digest(7),
+                last_valid: 1100,
+                note: Bytes(b"hello".to_vec()),
+                sender: address(1),
+                ..Default::default()
+            },
+            fields: TransactionFields::Payment(PaymentTxnFields { amount: 5000, receiver: address(2), ..Default::default() }),
         }
     }
 
     fn app_call() -> Transaction {
         Transaction {
-            application_args: vec![Bytes(b"arg".to_vec())],
-            application_id: 1234,
-            fee: 2000,
-            first_valid: 100,
-            genesis_hash: digest(7),
-            last_valid: 1100,
-            sender: address(3),
-            r#type: TransactionType::APPL,
-            ..Default::default()
+            header: TransactionHeader {
+                fee: 2000,
+                first_valid: 100,
+                genesis_hash: digest(7),
+                last_valid: 1100,
+                sender: address(3),
+                ..Default::default()
+            },
+            fields: TransactionFields::ApplicationCall(ApplicationCallTxnFields {
+                application_args: vec![Bytes(b"arg".to_vec())],
+                application_id: 1234,
+                ..Default::default()
+            }),
         }
     }
 
@@ -390,7 +455,7 @@ mod canonical_vectors {
         assert!(Sha512_256Digest::from_bytes(&[0; 31]).is_err());
         // A transaction without a group omits it, and decodes it as zero.
         let decoded = Transaction::decode(&payment().encode(WireFormat::Msgpack), WireFormat::Msgpack).unwrap();
-        assert_eq!(decoded.group, Sha512_256Digest::ZERO);
+        assert_eq!(decoded.header.group, Sha512_256Digest::ZERO);
     }
 
     #[test]
@@ -408,7 +473,7 @@ mod canonical_vectors {
         let group = Sha512_256Digest::from_bytes(&base64_decode("AGq2N6pWeHvs+e+xD34eNIl2j84//1c8LYbSSb/4TvM=").unwrap()).unwrap();
         let mut grouped = [payment(), app_call()];
         for txn in &mut grouped {
-            txn.group = group;
+            txn.header.group = group;
         }
         let ids: Vec<_> = grouped.iter().map(transaction_id).collect();
         assert_eq!(ids, ["Y7P2RMRZFYSVLVTNFOUMIE4DNQCMDTSUL3BSUDJM3VD5LCJZMREA", "32MORVWLMYAMJCU2VSHKFY3JUCABHCFQJVBHLQXVMA4XUGQGCJBA"]);
@@ -452,20 +517,22 @@ mod canonical_vectors {
 
 #[test]
 fn on_completion() {
-    let mut call = Transaction {
-        on_completion: OnCompletion::OPT_IN,
-        application_id: 7,
-        r#type: TransactionType::APPL,
-        ..Default::default()
+    let mut call =
+        ApplicationCallTxnFields { on_completion: OnCompletion::OPT_IN, application_id: 7, ..Default::default() };
+    let wire = |c: &ApplicationCallTxnFields| {
+        let txn = Transaction { fields: TransactionFields::ApplicationCall(c.clone()), ..Default::default() };
+        WireValue::from_msgpack(&txn.encode(WireFormat::Msgpack)).unwrap()
     };
-    let wire = |t: &Transaction| WireValue::from_msgpack(&t.encode(WireFormat::Msgpack)).unwrap();
     assert_eq!(wire(&call).get("apan"), Some(&WireValue::Uint(1)));
-    assert_eq!(Transaction::decode(&call.encode(WireFormat::Msgpack), WireFormat::Msgpack).unwrap().on_completion, OnCompletion::OPT_IN);
+    assert_eq!(ApplicationCallTxnFields::decode(&call.encode(WireFormat::Msgpack), WireFormat::Msgpack).unwrap(), call);
     // NoOp is the zero value, so it is omitted.
     call.on_completion = OnCompletion::NO_OP;
     assert_eq!(wire(&call).get("apan"), None);
     // A value not listed is kept.
     let future = Transaction::decode(br#"{"apan":9,"type":"appl"}"#, WireFormat::Json).unwrap();
+    let TransactionFields::ApplicationCall(future) = future.fields else {
+        panic!("not an application call");
+    };
     assert_eq!(future.on_completion.0, 9);
     assert_eq!(future.on_completion.to_string(), "9");
     assert_eq!(OnCompletion::DELETE_APPLICATION.to_string(), "DeleteApplication");

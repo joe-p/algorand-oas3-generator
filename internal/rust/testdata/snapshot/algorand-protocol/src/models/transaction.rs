@@ -11,265 +11,30 @@ use crate::runtime::*;
 /// value, its `Default`, and fields holding their zero values are omitted when encoding.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Transaction {
-    /// Asset amount transferred.
-    pub asset_amount: u64,
-    /// Asset close-to account address.
-    pub asset_close_to: Address,
-    /// New freeze status for the asset holding.
-    pub asset_frozen: bool,
-    /// Unified resource access list for the application call.
-    pub access: Vec<ResourceRef>,
-    /// Payment amount in microAlgos.
-    pub amount: u64,
-    /// Application call arguments.
-    pub application_args: Vec<Bytes>,
-    /// What the application call does besides running the approval program.
-    pub on_completion: OnCompletion,
-    /// Approval program bytecode.
-    pub approval_program: Bytes,
-    /// Asset parameters in canonical wire encoding.
-    pub asset_params: RawAssetParams,
-    /// Foreign assets available to the application.
-    pub foreign_assets: Vec<u64>,
-    /// Foreign accounts available to the application.
-    pub accounts: Vec<Address>,
-    /// Box references available to the application.
-    pub boxes: Vec<BoxRef>,
-    /// Number of additional program pages requested.
-    pub extra_program_pages: u64,
-    /// Foreign applications available to the application.
-    pub foreign_apps: Vec<u64>,
-    /// Application state schema in canonical wire encoding.
-    pub global_state_schema: RawStateSchema,
-    /// Application index being called (0 for creation).
-    pub application_id: u64,
-    /// Application state schema in canonical wire encoding.
-    pub local_state_schema: RawStateSchema,
-    /// Reject application call if current app version is greater than or equal to this value.
-    pub reject_version: u64,
-    /// Clear state program bytecode.
-    pub clear_state_program: Bytes,
-    /// Asset receiver account address.
-    pub asset_receiver: Address,
-    /// Asset sender account address for clawback transfers.
-    pub asset_sender: Address,
-    /// Asset index being configured or destroyed.
-    pub config_asset: u64,
-    /// Close-remainder-to account address.
-    pub close_remainder_to: Address,
-    /// Address whose asset holding is frozen or unfrozen.
-    pub freeze_account: Address,
-    /// Asset index being frozen or unfrozen.
-    pub freeze_asset: u64,
-    /// Transaction fee in microAlgos.
-    pub fee: u64,
-    /// First valid round.
-    pub first_valid: u64,
-    /// Genesis ID.
-    pub genesis_id: String,
-    /// Genesis hash.
-    pub genesis_hash: Sha512_256Digest,
-    /// Atomic transaction group ID.
-    pub group: Sha512_256Digest,
-    /// Fields for a heartbeat transaction.
-    pub heartbeat: HeartbeatTxnFields,
-    /// Last valid round.
-    pub last_valid: u64,
-    /// 32-byte transaction lease.
-    pub lease: Bytes,
-    /// If true, permanently marks the account as non-participating.
-    pub nonparticipation: bool,
-    /// Free-form note bytes.
-    pub note: Bytes,
-    /// Receiver account address.
-    pub receiver: Address,
-    /// Address to rekey the sender account to.
-    pub rekey_to: Address,
-    /// VRF selection public key.
-    pub selection_pk: Bytes,
-    /// Sender account address.
-    pub sender: Address,
-    /// State proof cryptographic payload in canonical wire encoding.
-    pub state_proof: RawStateProof,
-    /// Message attested to by a state proof in canonical wire encoding.
-    pub state_proof_message: RawStateProofMessage,
-    /// State proof public key.
-    pub state_proof_pk: Bytes,
-    /// Type of state proof.
-    pub state_proof_type: u64,
-    /// Transaction type.
-    pub r#type: TransactionType,
-    /// First round the participation key is valid.
-    pub vote_first: u64,
-    /// Key dilution for two-level participation keys.
-    pub vote_key_dilution: u64,
-    /// Root participation public key.
-    pub vote_pk: Bytes,
-    /// Last round the participation key is valid.
-    pub vote_last: u64,
-    /// Asset index being transferred.
-    pub xfer_asset: u64,
+    /// The fields common to every transaction type.
+    pub header: TransactionHeader,
+    /// The fields of the transaction's type. A node rejects a transaction with fields of another type.
+    pub fields: TransactionFields,
 }
 
 impl Wire for Transaction {
     fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
         let o = WireObject::new(value, ctx, "Transaction")?;
         Ok(Transaction {
-            asset_amount: o.or_zero("aamt")?,
-            asset_close_to: o.or_zero("aclose")?,
-            asset_frozen: o.or_zero("afrz")?,
-            access: o.or_zero("al")?,
-            amount: o.or_zero("amt")?,
-            application_args: o.or_zero("apaa")?,
-            on_completion: o.or_zero("apan")?,
-            approval_program: o.or_zero("apap")?,
-            asset_params: o.or_zero("apar")?,
-            foreign_assets: o.or_zero("apas")?,
-            accounts: o.or_zero("apat")?,
-            boxes: o.or_zero("apbx")?,
-            extra_program_pages: o.or_zero("apep")?,
-            foreign_apps: o.or_zero("apfa")?,
-            global_state_schema: o.or_zero("apgs")?,
-            application_id: o.or_zero("apid")?,
-            local_state_schema: o.or_zero("apls")?,
-            reject_version: o.or_zero("aprv")?,
-            clear_state_program: o.or_zero("apsu")?,
-            asset_receiver: o.or_zero("arcv")?,
-            asset_sender: o.or_zero("asnd")?,
-            config_asset: o.or_zero("caid")?,
-            close_remainder_to: o.or_zero("close")?,
-            freeze_account: o.or_zero("fadd")?,
-            freeze_asset: o.or_zero("faid")?,
-            fee: o.or_zero("fee")?,
-            first_valid: o.or_zero("fv")?,
-            genesis_id: o.or_zero("gen")?,
-            genesis_hash: o.or_zero("gh")?,
-            group: o.or_zero("grp")?,
-            heartbeat: o.or_zero("hb")?,
-            last_valid: o.or_zero("lv")?,
-            lease: o.or_zero("lx")?,
-            nonparticipation: o.or_zero("nonpart")?,
-            note: o.or_zero("note")?,
-            receiver: o.or_zero("rcv")?,
-            rekey_to: o.or_zero("rekey")?,
-            selection_pk: o.or_zero("selkey")?,
-            sender: o.or_zero("snd")?,
-            state_proof: o.or_zero("sp")?,
-            state_proof_message: o.or_zero("spmsg")?,
-            state_proof_pk: o.or_zero("sprfkey")?,
-            state_proof_type: o.or_zero("sptype")?,
-            r#type: o.or_zero("type")?,
-            vote_first: o.or_zero("votefst")?,
-            vote_key_dilution: o.or_zero("votekd")?,
-            vote_pk: o.or_zero("votekey")?,
-            vote_last: o.or_zero("votelst")?,
-            xfer_asset: o.or_zero("xaid")?,
+            header: TransactionHeader::from_wire(value, ctx)?,
+            fields: TransactionFields::from_wire_fields(&o, value, ctx)?,
         })
     }
 
     fn to_wire(&self, ctx: WireContext) -> WireValue {
         let mut o = WireObjectBuilder::new(ctx.model(true));
-        o.set_if_non_zero("aamt", &self.asset_amount);
-        o.set_if_non_zero("aclose", &self.asset_close_to);
-        o.set_if_non_zero("afrz", &self.asset_frozen);
-        o.set_if_non_zero("al", &self.access);
-        o.set_if_non_zero("amt", &self.amount);
-        o.set_if_non_zero("apaa", &self.application_args);
-        o.set_if_non_zero("apan", &self.on_completion);
-        o.set_if_non_zero("apap", &self.approval_program);
-        o.set_if_non_zero("apar", &self.asset_params);
-        o.set_if_non_zero("apas", &self.foreign_assets);
-        o.set_if_non_zero("apat", &self.accounts);
-        o.set_if_non_zero("apbx", &self.boxes);
-        o.set_if_non_zero("apep", &self.extra_program_pages);
-        o.set_if_non_zero("apfa", &self.foreign_apps);
-        o.set_if_non_zero("apgs", &self.global_state_schema);
-        o.set_if_non_zero("apid", &self.application_id);
-        o.set_if_non_zero("apls", &self.local_state_schema);
-        o.set_if_non_zero("aprv", &self.reject_version);
-        o.set_if_non_zero("apsu", &self.clear_state_program);
-        o.set_if_non_zero("arcv", &self.asset_receiver);
-        o.set_if_non_zero("asnd", &self.asset_sender);
-        o.set_if_non_zero("caid", &self.config_asset);
-        o.set_if_non_zero("close", &self.close_remainder_to);
-        o.set_if_non_zero("fadd", &self.freeze_account);
-        o.set_if_non_zero("faid", &self.freeze_asset);
-        o.set_if_non_zero("fee", &self.fee);
-        o.set_if_non_zero("fv", &self.first_valid);
-        o.set_if_non_zero("gen", &self.genesis_id);
-        o.set_if_non_zero("gh", &self.genesis_hash);
-        o.set_if_non_zero("grp", &self.group);
-        o.set_if_non_zero("hb", &self.heartbeat);
-        o.set_if_non_zero("lv", &self.last_valid);
-        o.set_if_non_zero("lx", &self.lease);
-        o.set_if_non_zero("nonpart", &self.nonparticipation);
-        o.set_if_non_zero("note", &self.note);
-        o.set_if_non_zero("rcv", &self.receiver);
-        o.set_if_non_zero("rekey", &self.rekey_to);
-        o.set_if_non_zero("selkey", &self.selection_pk);
-        o.set_if_non_zero("snd", &self.sender);
-        o.set_if_non_zero("sp", &self.state_proof);
-        o.set_if_non_zero("spmsg", &self.state_proof_message);
-        o.set_if_non_zero("sprfkey", &self.state_proof_pk);
-        o.set_if_non_zero("sptype", &self.state_proof_type);
-        o.set_if_non_zero("type", &self.r#type);
-        o.set_if_non_zero("votefst", &self.vote_first);
-        o.set_if_non_zero("votekd", &self.vote_key_dilution);
-        o.set_if_non_zero("votekey", &self.vote_pk);
-        o.set_if_non_zero("votelst", &self.vote_last);
-        o.set_if_non_zero("xaid", &self.xfer_asset);
+        o.embed(&self.header);
+        self.fields.to_wire_fields(&mut o);
         o.finish()
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.asset_amount.is_wire_zero()
-            && self.asset_close_to.is_wire_zero()
-            && self.asset_frozen.is_wire_zero()
-            && self.access.is_wire_zero()
-            && self.amount.is_wire_zero()
-            && self.application_args.is_wire_zero()
-            && self.on_completion.is_wire_zero()
-            && self.approval_program.is_wire_zero()
-            && self.asset_params.is_wire_zero()
-            && self.foreign_assets.is_wire_zero()
-            && self.accounts.is_wire_zero()
-            && self.boxes.is_wire_zero()
-            && self.extra_program_pages.is_wire_zero()
-            && self.foreign_apps.is_wire_zero()
-            && self.global_state_schema.is_wire_zero()
-            && self.application_id.is_wire_zero()
-            && self.local_state_schema.is_wire_zero()
-            && self.reject_version.is_wire_zero()
-            && self.clear_state_program.is_wire_zero()
-            && self.asset_receiver.is_wire_zero()
-            && self.asset_sender.is_wire_zero()
-            && self.config_asset.is_wire_zero()
-            && self.close_remainder_to.is_wire_zero()
-            && self.freeze_account.is_wire_zero()
-            && self.freeze_asset.is_wire_zero()
-            && self.fee.is_wire_zero()
-            && self.first_valid.is_wire_zero()
-            && self.genesis_id.is_wire_zero()
-            && self.genesis_hash.is_wire_zero()
-            && self.group.is_wire_zero()
-            && self.heartbeat.is_wire_zero()
-            && self.last_valid.is_wire_zero()
-            && self.lease.is_wire_zero()
-            && self.nonparticipation.is_wire_zero()
-            && self.note.is_wire_zero()
-            && self.receiver.is_wire_zero()
-            && self.rekey_to.is_wire_zero()
-            && self.selection_pk.is_wire_zero()
-            && self.sender.is_wire_zero()
-            && self.state_proof.is_wire_zero()
-            && self.state_proof_message.is_wire_zero()
-            && self.state_proof_pk.is_wire_zero()
-            && self.state_proof_type.is_wire_zero()
-            && self.r#type.is_wire_zero()
-            && self.vote_first.is_wire_zero()
-            && self.vote_key_dilution.is_wire_zero()
-            && self.vote_pk.is_wire_zero()
-            && self.vote_last.is_wire_zero()
-            && self.xfer_asset.is_wire_zero()
+        self.header.is_wire_zero()
+            && self.fields.fields_are_zero()
     }
 }

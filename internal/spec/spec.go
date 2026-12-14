@@ -65,7 +65,7 @@ func ResolvePointer(root *Obj, ref string) any { return resolvePointer(root, ref
 //   - A $ref to a schema listed in Compat.untypedSchemas becomes its JSON type and
 //     description alone.
 //   - A $ref to a schema listed in Compat.inlinedEnumSchemas becomes the enum schema, without
-//     its own description and x-enum-descriptions.
+//     its own description, x-enum-descriptions, and x-enum-varnames.
 //   - Schemas whose references were inlined are removed.
 //   - Enums listed in Compat.ignoredEnums are removed.
 //   - Parameters listed in Compat.sharedParameters become references to the component
@@ -122,6 +122,7 @@ func normalize(doc *Obj, compat Compat) error {
 		o := s.Copy()
 		o.Del("description")
 		o.Del("x-enum-descriptions")
+		o.Del("x-enum-varnames")
 		inline[name] = o
 	}
 

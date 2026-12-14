@@ -30,6 +30,9 @@ type field struct {
 	// union is the enum of an x-algorand-exclusive property set, which this optional field holds
 	// in place of the set's properties, or nil. key is empty: each case has its own.
 	union *unionDecl
+	// tagged is the enum of a named x-algorand-tagged union, which this field holds in place of
+	// its members, or nil. key is empty.
+	tagged *taggedDecl
 }
 
 // structDecl is a generated struct, from a schema with properties.
@@ -91,18 +94,28 @@ type unionCase struct {
 	doc       string // the kind enum's x-enum-descriptions entry, or the property's description
 }
 
-// taggedDecl is a generated enum from x-algorand-tagged without a name: a protocol structure
-// whose tag property, which references an enum, decides which of its other properties it uses,
-// such as ValueDelta. It has a case for each of the tag enum's values, holding the property that
-// value uses, if any, and an Other case for any other tag, holding every property.
+// taggedDecl is a generated enum from x-algorand-tagged: the part of a protocol structure whose
+// tag property, which references an enum, decides which of its other properties or allOf parts it
+// uses. Without a name it is the whole structure, such as ValueDelta; with one, it is a field of
+// the structure's struct, such as Transaction's fields. It has a case for each of the tag enum's
+// values, holding the property or part that value uses, if any, and an Unknown case for any other
+// tag, holding the tag and the map's other entries as they were decoded (raw), so that a tag
+// added later, with fields of its own, encodes again unchanged.
 type taggedDecl struct {
 	name string
 	doc  string
 	// tag is the member that holds the tag, such as ValueDelta's "at".
 	tag field
-	// members are the Other case's fields: every property, in key order, the tag among them.
-	members  []field
-	variants []taggedVariant
+	// members are the allOf parts that the variants use, as embedded fields, in allOf order, then
+	// the properties, the tag among them, in key order.
+	members []field
+	// rawExcluded lists the keys that the Unknown case's raw entries leave out: the tag, and the keys
+	// of the struct's members outside the union, which decode them.
+	rawExcluded []string
+	variants    []taggedVariant
+	// standalone is true when the union is the schema itself, without a name, rather than a
+	// field of the schema's struct; it then implements Wire.
+	standalone bool
 }
 
 // taggedVariant is a case of a taggedDecl.
@@ -116,8 +129,22 @@ type taggedVariant struct {
 	unused []int
 }
 
-// otherVariant is the name of a taggedDecl's case for the tags it does not list.
-const otherVariant = "Other"
+// hasEmbedded reports whether one of d's members is an allOf part.
+func (d *taggedDecl) hasEmbedded() bool {
+	for _, m := range d.members {
+		if m.embedded {
+			return true
+		}
+	}
+	return false
+}
+
+// otherVariant is the name of a taggedDecl's case for the tags it does not list, and rawMember
+// the name of its field holding the map's entries other than the tag.
+const (
+	otherVariant = "Unknown"
+	rawMember    = "raw"
+)
 
 type decl interface{ declName() string }
 
@@ -642,7 +669,7 @@ func (b *builder) schemaModel(name string, s *spec.Obj) error {
 	if b.sources[name] == source {
 		return nil
 	}
-	if s.Has("x-algorand-tagged") {
+	if s.Has("x-algorand-tagged") && !s.Obj("x-algorand-tagged").Has("name") {
 		d := &taggedDecl{name: name}
 		if _, err := b.addDecl(d, source, b.protocol[name]); err != nil {
 			return err
@@ -720,6 +747,36 @@ func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical, pr
 		return nil
 	}
 
+	// A named x-algorand-tagged union is one field, which takes the place of the first of its
+	// members: the allOf parts and properties that its variants use, and its tag.
+	var tagged *taggedDecl
+	var taggedField *field
+	var taggedKeys, taggedRefs map[string]bool
+	if ext := s.Obj("x-algorand-tagged"); ext != nil {
+		if !canonical {
+			return nil, fmt.Errorf("x-algorand-tagged: only protocol structures can be tagged unions")
+		}
+		tagged = &taggedDecl{name: ext.Str("name"), doc: ext.Str("description")}
+		if !validTypeName(tagged.name) {
+			return nil, fmt.Errorf("x-algorand-tagged: name %q is not a type name", tagged.name)
+		}
+		taggedKeys, taggedRefs = taggedMembers(ext)
+		fieldName := ext.Str("field")
+		if fieldName == "" {
+			fieldName = tagged.name
+		}
+		taggedField = &field{name: ident(snake(fieldName)), doc: tagged.doc, typ: tagged.name, tagged: tagged}
+		if err := addName(taggedField.name, "x-algorand-tagged "+tagged.name); err != nil {
+			return nil, err
+		}
+	}
+	placeTagged := func() {
+		if taggedField != nil {
+			d.fields = append(d.fields, *taggedField)
+			taggedField = nil
+		}
+	}
+
 	for i, v := range s.Arr("allOf") {
 		part := v.(*spec.Obj)
 		ref := part.Str("$ref")
@@ -749,16 +806,29 @@ func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical, pr
 				return nil, err
 			}
 		}
-		rustName := ident(snake(embedded))
-		if err := addName(rustName, "allOf part "+embedded); err != nil {
-			return nil, err
+		// An x-go-name next to the $ref names the member, as it names a property.
+		goName := part.Str("x-go-name")
+		if goName == "" {
+			goName = embedded
 		}
+		rustName := ident(snake(goName))
 		st := site{owner: d, path: path + "." + embedded, nestedName: embedded, canonical: canonical, protocol: protocol}
 		typ, err := b.resolve(part, st)
 		if err != nil {
 			return nil, fmt.Errorf("allOf part %s: %w", embedded, err)
 		}
-		d.fields = append(d.fields, field{name: rustName, doc: target.Str("description"), typ: typ, embedded: true})
+		f := field{name: rustName, doc: target.Str("description"), typ: typ, embedded: true}
+		if taggedRefs[ref] {
+			placeTagged()
+			if err := tagged.addMember(f, "allOf part "+embedded); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if err := addName(rustName, "allOf part "+embedded); err != nil {
+			return nil, err
+		}
+		d.fields = append(d.fields, f)
 	}
 	if err := addProps(s, "properties"); err != nil {
 		return nil, err
@@ -790,6 +860,13 @@ func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical, pr
 	}
 	sort.Strings(sorted)
 	for _, key := range sorted {
+		if taggedKeys[key] {
+			placeTagged()
+			if err := b.taggedProperty(tagged, d, props[key].p, key, path+"."+key); err != nil {
+				return nil, fmt.Errorf("x-algorand-tagged: %w", err)
+			}
+			continue
+		}
 		if inUnion[key] {
 			if unionField != nil {
 				d.fields = append(d.fields, *unionField)
@@ -828,6 +905,36 @@ func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical, pr
 			f.optional = nullable || !isRequired
 		}
 		d.fields = append(d.fields, f)
+	}
+	if tagged != nil {
+		if err := b.taggedVariants(tagged, s.Obj("x-algorand-tagged"), s.Obj("properties")); err != nil {
+			return nil, fmt.Errorf("x-algorand-tagged: %w", err)
+		}
+		// The Unknown case's raw entries are those that the struct's other members do not decode.
+		unionKeys := map[string]bool{}
+		for key := range taggedKeys {
+			unionKeys[key] = true
+		}
+		for ref := range taggedRefs {
+			target, _ := spec.ResolvePointer(b.root, ref).(*spec.Obj)
+			partKeys, err := b.wireKeys(target)
+			if err != nil {
+				return nil, fmt.Errorf("x-algorand-tagged: %w", err)
+			}
+			for _, key := range partKeys {
+				unionKeys[key] = true
+			}
+		}
+		tagged.rawExcluded = []string{tagged.tag.key}
+		for key := range keys {
+			if !unionKeys[key] {
+				tagged.rawExcluded = append(tagged.rawExcluded, key)
+			}
+		}
+		sort.Strings(tagged.rawExcluded[1:])
+		if _, err := b.addDecl(tagged, "x-algorand-tagged of "+path, protocol); err != nil {
+			return nil, err
+		}
 	}
 	if union != nil {
 		if err := b.unionCases(union, s, protocol, d, path); err != nil {
@@ -901,65 +1008,130 @@ func (b *builder) exclusiveKeys(ext, s *spec.Obj, canonical bool, path string) (
 	return u, nil
 }
 
-// tagged builds d from the object schema s, which has x-algorand-tagged without a name: its tag
-// property references an enum, and variants lists, for each of the enum's values, the properties
-// that value uses. The tag and the variants' properties are all of s's properties.
+// tagged builds d from the object schema s, which has x-algorand-tagged without a name, so that
+// the schema itself is the union: every property is a member, and the tag and the variants'
+// properties must be all of them.
 func (b *builder) tagged(d *taggedDecl, s *spec.Obj) error {
 	ext := s.Obj("x-algorand-tagged")
-	if ext.Has("name") {
-		return fmt.Errorf("a named union, held by a field, is not supported yet")
-	}
 	if !b.canonical[d.name] {
 		// Absent means zero only in Algorand's canonical encoding.
 		return fmt.Errorf("only protocol structures can be tagged unions")
 	}
 	if s.Has("allOf") || s.Has("additionalProperties") {
-		return fmt.Errorf("a tagged union may only declare properties")
+		return fmt.Errorf("a tagged union without a name may only declare properties")
 	}
 	d.doc = s.Str("description")
+	d.standalone = true
 	props := s.Obj("properties")
 	if props == nil {
 		return fmt.Errorf("a tagged union needs properties")
 	}
-
-	// Every property is a member of the Other case.
 	keys := append([]string(nil), props.Keys...)
 	sort.Strings(keys)
-	index := map[string]int{}
-	names := map[string]string{}
 	owner := &structDecl{name: d.name}
 	for _, key := range keys {
-		p := props.Obj(key)
-		if p.Get("x-nullable") == true {
-			return fmt.Errorf("property %s is nullable", key)
+		if err := b.taggedProperty(d, owner, props.Obj(key), key, d.name+"."+key); err != nil {
+			return err
 		}
-		goName := p.Str("x-go-name")
-		if goName == "" {
-			goName = upperCamel(key)
-		}
-		rustName := ident(snake(goName))
-		if !validIdent(rustName) {
-			return fmt.Errorf("property %s would be named %s, which is not an identifier", key, rustName)
-		}
-		if prev, ok := names[rustName]; ok {
-			return fmt.Errorf("properties %s and %s would both be named %s", prev, key, rustName)
-		}
-		names[rustName] = key
-		st := site{owner: owner, path: d.name + "." + key, nestedName: upperCamel(goName), canonical: true, protocol: b.protocol[d.name]}
-		typ, err := b.resolve(p, st)
-		if err != nil {
-			return fmt.Errorf("property %s: %w", key, err)
-		}
-		index[key] = len(d.members)
-		d.members = append(d.members, field{key: key, name: rustName, doc: propertyDoc(p, b.root), typ: typ})
 	}
+	if err := b.taggedVariants(d, ext, props); err != nil {
+		return err
+	}
+	d.rawExcluded = []string{d.tag.key}
+	for _, m := range d.members {
+		if !d.usedMember(m) {
+			return fmt.Errorf("property %s is used by no variant", m.key)
+		}
+	}
+	return nil
+}
 
+// taggedMembers returns the tag, the properties, and the allOf parts that the x-algorand-tagged
+// object ext makes members of its union: the tag and those its variants use.
+func taggedMembers(ext *spec.Obj) (keys, refs map[string]bool) {
+	keys, refs = map[string]bool{ext.Str("tag"): true}, map[string]bool{}
+	for _, v := range ext.Arr("variants") {
+		variant, ok := v.(*spec.Obj)
+		if !ok {
+			continue
+		}
+		if ref := variant.Obj("schema").Str("$ref"); ref != "" {
+			refs[ref] = true
+		}
+		for _, u := range variant.Arr("properties") {
+			if key, ok := u.(string); ok {
+				keys[key] = true
+			}
+		}
+	}
+	return keys, refs
+}
+
+// taggedProperty adds the property p to d's members, typed as owner's field would be.
+func (b *builder) taggedProperty(d *taggedDecl, owner *structDecl, p *spec.Obj, key, path string) error {
+	if p.Get("x-nullable") == true {
+		return fmt.Errorf("property %s is nullable", key)
+	}
+	goName := p.Str("x-go-name")
+	if goName == "" {
+		goName = upperCamel(key)
+	}
+	st := site{owner: owner, path: path, nestedName: upperCamel(goName), canonical: true, protocol: b.protocol[owner.name]}
+	typ, err := b.resolve(p, st)
+	if err != nil {
+		return fmt.Errorf("property %s: %w", key, err)
+	}
+	return d.addMember(field{key: key, name: ident(snake(goName)), doc: propertyDoc(p, b.root), typ: typ}, "property "+key)
+}
+
+// addMember adds a member to d, whose name must be unique among its members.
+func (d *taggedDecl) addMember(f field, source string) error {
+	if !validIdent(f.name) {
+		return fmt.Errorf("%s would be named %s, which is not an identifier", source, f.name)
+	}
+	for _, m := range d.members {
+		if m.name == f.name {
+			return fmt.Errorf("%s would be named %s, as another member of %s is", source, f.name, d.name)
+		}
+	}
+	d.members = append(d.members, f)
+	return nil
+}
+
+// usedMember reports whether m is d's tag or the member of one of its variants.
+func (d *taggedDecl) usedMember(m field) bool {
+	if m.key != "" && m.key == d.tag.key {
+		return true
+	}
+	for _, v := range d.variants {
+		if v.member >= 0 && d.members[v.member].name == m.name {
+			return true
+		}
+	}
+	return false
+}
+
+// taggedVariants sets d's tag and variants from the x-algorand-tagged object ext, once d's members
+// are built: the tag property of props references an enum, and variants lists, for each of the
+// enum's values, the allOf part (schema) or the properties (zero or one) that value uses.
+func (b *builder) taggedVariants(d *taggedDecl, ext, props *spec.Obj) error {
+	byKey, byRef := map[string]int{}, map[string]int{}
+	for i, m := range d.members {
+		if m.embedded {
+			byRef[schemaPrefix+m.typ] = i
+		} else {
+			byKey[m.key] = i
+		}
+	}
 	tagKey := ext.Str("tag")
-	i, ok := index[tagKey]
+	i, ok := byKey[tagKey]
 	if !ok {
 		return fmt.Errorf("tag %q is not a property", tagKey)
 	}
 	d.tag = d.members[i]
+	if d.tag.name == rawMember {
+		return fmt.Errorf("tag %s would be named %s, as the Unknown case's raw entries are", tagKey, rawMember)
+	}
 	ref := schemaRef(props.Obj(tagKey))
 	enum, _ := spec.ResolvePointer(b.root, ref).(*spec.Obj)
 	if !strings.HasPrefix(ref, schemaPrefix) || enum == nil || !enum.Has("enum") {
@@ -967,7 +1139,7 @@ func (b *builder) tagged(d *taggedDecl, s *spec.Obj) error {
 	}
 	values, varnames, descriptions := enum.Arr("enum"), enum.Arr("x-enum-varnames"), enum.Arr("x-enum-descriptions")
 
-	used := map[string]bool{tagKey: true}
+	used := map[int]bool{i: true}
 	variantNames := map[string]bool{otherVariant: true}
 	covered := map[int]bool{}
 	for _, v := range ext.Arr("variants") {
@@ -1002,31 +1174,37 @@ func (b *builder) tagged(d *taggedDecl, s *spec.Obj) error {
 		if pos < len(descriptions) {
 			tv.doc = fmt.Sprint(descriptions[pos])
 		}
+		var members []int
+		if part := variant.Obj("schema"); part != nil {
+			j, ok := byRef[part.Str("$ref")]
+			if !ok || variant.Has("properties") {
+				return fmt.Errorf("variant %s: schema %s is not an allOf part, or the variant also lists properties", value, part.Str("$ref"))
+			}
+			members = append(members, j)
+		}
 		uses := variant.Arr("properties")
 		if len(uses) > 1 {
 			return fmt.Errorf("variant %s uses %d properties; a variant with more than one is not supported yet", value, len(uses))
 		}
 		for _, u := range uses {
 			key, _ := u.(string)
-			j, ok := index[key]
+			j, ok := byKey[key]
 			if !ok || key == tagKey {
 				return fmt.Errorf("variant %s uses %q, which is not a property other than the tag", value, key)
 			}
-			if used[key] {
-				return fmt.Errorf("property %s is used by two variants", key)
+			members = append(members, j)
+		}
+		for _, j := range members {
+			if used[j] {
+				return fmt.Errorf("member %s is used by two variants", d.members[j].name)
 			}
-			used[key] = true
+			used[j] = true
 			tv.member = j
 		}
 		d.variants = append(d.variants, tv)
 	}
 	if len(covered) != len(values) {
 		return fmt.Errorf("x-algorand-tagged needs a variant for each of the %d values of %s", len(values), ref)
-	}
-	for _, key := range keys {
-		if !used[key] {
-			return fmt.Errorf("property %s is used by no variant", key)
-		}
 	}
 	for vi := range d.variants {
 		for j, m := range d.members {
@@ -1538,6 +1716,13 @@ func checkRecursion(a *api) error {
 			switch d := d.(type) {
 			case *structDecl:
 				for _, f := range d.fields {
+					if f.tagged != nil {
+						// A tagged union holds its members directly, as fields would.
+						for _, m := range f.tagged.members {
+							all[name] = append(all[name], m.typ)
+						}
+						continue
+					}
 					if f.union == nil {
 						all[name] = append(all[name], f.typ)
 						continue

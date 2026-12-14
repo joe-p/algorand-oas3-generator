@@ -13,21 +13,21 @@ pub struct TransactionType(pub std::borrow::Cow<'static, str>);
 
 impl TransactionType {
     /// Payment: sends MicroAlgos.
-    pub const PAY: TransactionType = TransactionType(std::borrow::Cow::Borrowed("pay"));
+    pub const PAYMENT: TransactionType = TransactionType(std::borrow::Cow::Borrowed("pay"));
     /// Key registration: registers participation keys, or marks the account offline or nonparticipating.
-    pub const KEYREG: TransactionType = TransactionType(std::borrow::Cow::Borrowed("keyreg"));
+    pub const KEY_REGISTRATION: TransactionType = TransactionType(std::borrow::Cow::Borrowed("keyreg"));
     /// Asset configuration: creates, reconfigures, or destroys an asset.
-    pub const ACFG: TransactionType = TransactionType(std::borrow::Cow::Borrowed("acfg"));
+    pub const ASSET_CONFIG: TransactionType = TransactionType(std::borrow::Cow::Borrowed("acfg"));
     /// Asset transfer: sends an asset, opts in to or out of it, or claws it back.
-    pub const AXFER: TransactionType = TransactionType(std::borrow::Cow::Borrowed("axfer"));
+    pub const ASSET_TRANSFER: TransactionType = TransactionType(std::borrow::Cow::Borrowed("axfer"));
     /// Asset freeze: freezes or unfreezes an account's holding of an asset.
-    pub const AFRZ: TransactionType = TransactionType(std::borrow::Cow::Borrowed("afrz"));
+    pub const ASSET_FREEZE: TransactionType = TransactionType(std::borrow::Cow::Borrowed("afrz"));
     /// Application call: creates, calls, updates, or deletes an application.
-    pub const APPL: TransactionType = TransactionType(std::borrow::Cow::Borrowed("appl"));
+    pub const APPLICATION_CALL: TransactionType = TransactionType(std::borrow::Cow::Borrowed("appl"));
     /// State proof: records a state proof of past rounds.
-    pub const STPF: TransactionType = TransactionType(std::borrow::Cow::Borrowed("stpf"));
+    pub const STATE_PROOF: TransactionType = TransactionType(std::borrow::Cow::Borrowed("stpf"));
     /// Heartbeat: shows that an online account's participation keys are in use.
-    pub const HB: TransactionType = TransactionType(std::borrow::Cow::Borrowed("hb"));
+    pub const HEARTBEAT: TransactionType = TransactionType(std::borrow::Cow::Borrowed("hb"));
 
     /// A value, which need not be one listed here.
     pub fn new(value: impl Into<String>) -> Self {

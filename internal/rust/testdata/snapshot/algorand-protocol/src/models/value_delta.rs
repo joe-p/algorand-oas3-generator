@@ -18,25 +18,20 @@ pub enum ValueDelta {
     SetUint(u64),
     /// Deletes the key.
     Delete,
-    /// A value whose `at` is not listed here, such as the zero value, with every field as it is.
-    Other {
+    /// A value whose `at` is not listed here, such as the zero value or a type added later.
+    Unknown {
         /// The action that a delta performs on a key in a key/value store.
         action: DeltaAction,
-        /// Byte-slice value. Lossy in JSON: non-UTF-8 bytes are replaced with U+FFFD. Use format=msgpack for lossless encoding.
-        bytes: ByteString,
-        /// Uint value.
-        uint: u64,
+        /// The map's other entries, as they were decoded, which are encoded again as they are. They
+        /// are in the encoding that they were decoded from: in JSON, an address is a string.
+        raw: WireValue,
     },
 }
 
-/// The zero value, every field zero, which is the Other case.
+/// The zero value, every field zero, which is the Unknown case.
 impl Default for ValueDelta {
     fn default() -> Self {
-        ValueDelta::Other {
-            action: Default::default(),
-            bytes: Default::default(),
-            uint: Default::default(),
-        }
+        ValueDelta::Unknown { action: Default::default(), raw: WireValue::Map(Vec::new()) }
     }
 }
 
@@ -47,14 +42,13 @@ impl ValueDelta {
             ValueDelta::SetBytes(_) => DeltaAction::SET_BYTES,
             ValueDelta::SetUint(_) => DeltaAction::SET_UINT,
             ValueDelta::Delete => DeltaAction::DELETE,
-            ValueDelta::Other { action, .. } => action.clone(),
+            ValueDelta::Unknown { action, .. } => action.clone(),
         }
     }
-}
 
-impl Wire for ValueDelta {
-    fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
-        let o = WireObject::new(value, ctx, "ValueDelta")?;
+    /// Decodes the union from the fields of `o`, the map `value`.
+    pub(crate) fn from_wire_fields(o: &WireObject<'_>, value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
+        let _ = ctx;
         let tag: DeltaAction = o.or_zero("at")?;
         if tag == DeltaAction::SET_BYTES {
             o.unused::<u64>("ui", "SetBytes")?;
@@ -69,15 +63,11 @@ impl Wire for ValueDelta {
             o.unused::<u64>("ui", "Delete")?;
             return Ok(ValueDelta::Delete);
         }
-        Ok(ValueDelta::Other {
-            action: tag,
-            bytes: o.or_zero("bs")?,
-            uint: o.or_zero("ui")?,
-        })
+        Ok(ValueDelta::Unknown { action: tag, raw: value.map_without(&["at"]) })
     }
 
-    fn to_wire(&self, ctx: WireContext) -> WireValue {
-        let mut o = WireObjectBuilder::new(ctx.model(true));
+    /// Encodes the union into `o`.
+    pub(crate) fn to_wire_fields(&self, o: &mut WireObjectBuilder) {
         match self {
             ValueDelta::SetBytes(v) => {
                 o.set_if_non_zero("at", &DeltaAction::SET_BYTES);
@@ -88,21 +78,37 @@ impl Wire for ValueDelta {
                 o.set_if_non_zero("ui", v);
             }
             ValueDelta::Delete => o.set_if_non_zero("at", &DeltaAction::DELETE),
-            ValueDelta::Other { action: f0, bytes: f1, uint: f2 } => {
-                o.set_if_non_zero("at", f0);
-                o.set_if_non_zero("bs", f1);
-                o.set_if_non_zero("ui", f2);
+            ValueDelta::Unknown { action: tag, raw } => {
+                o.set_if_non_zero("at", tag);
+                o.extend_raw(raw);
             }
         }
-        o.finish()
     }
 
-    fn is_wire_zero(&self) -> bool {
+    /// Whether every field of the union is zero, so that it encodes as nothing.
+    pub(crate) fn fields_are_zero(&self) -> bool {
         match self {
             ValueDelta::SetBytes(v) => DeltaAction::SET_BYTES.is_wire_zero() && v.is_wire_zero(),
             ValueDelta::SetUint(v) => DeltaAction::SET_UINT.is_wire_zero() && v.is_wire_zero(),
             ValueDelta::Delete => DeltaAction::DELETE.is_wire_zero(),
-            ValueDelta::Other { action: f0, bytes: f1, uint: f2 } => f0.is_wire_zero() && f1.is_wire_zero() && f2.is_wire_zero(),
+            ValueDelta::Unknown { action: tag, raw } => tag.is_wire_zero() && raw.is_empty_map(),
         }
+    }
+}
+
+impl Wire for ValueDelta {
+    fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
+        let o = WireObject::new(value, ctx, "ValueDelta")?;
+        Self::from_wire_fields(&o, value, ctx)
+    }
+
+    fn to_wire(&self, ctx: WireContext) -> WireValue {
+        let mut o = WireObjectBuilder::new(ctx.model(true));
+        self.to_wire_fields(&mut o);
+        o.finish()
+    }
+
+    fn is_wire_zero(&self) -> bool {
+        self.fields_are_zero()
     }
 }

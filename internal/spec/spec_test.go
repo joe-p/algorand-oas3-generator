@@ -172,7 +172,7 @@ func TestInlinedEnumSchemas(t *testing.T) {
   "components": {
     "parameters": {"format": {"name": "format", "in": "query", "schema": {"type": "string"}}},
     "schemas": {
-      "Kind": {"description": "schema doc", "enum": ["a"], "type": "string", "x-enum-descriptions": ["A."]},
+      "Kind": {"description": "schema doc", "enum": ["a"], "type": "string", "x-enum-descriptions": ["A."], "x-enum-varnames": ["Alpha"]},
       "X": {"type": "object", "properties": {"k": {"$ref": "#/components/schemas/Kind", "description": "k"}}}}}}`
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
@@ -183,7 +183,7 @@ func TestInlinedEnumSchemas(t *testing.T) {
 	}
 	schemas := doc.Obj("components").Obj("schemas")
 	k := schemas.Obj("X").Obj("properties").Obj("k")
-	if k.Str("description") != "k" || k.Has("x-enum-descriptions") || len(k.Arr("enum")) != 1 {
+	if k.Str("description") != "k" || k.Has("x-enum-descriptions") || k.Has("x-enum-varnames") || len(k.Arr("enum")) != 1 {
 		t.Errorf("inlined enum = %v", k.M)
 	}
 	if schemas.Has("Kind") {

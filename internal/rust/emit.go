@@ -180,18 +180,26 @@ func writeUnion(b *strings.Builder, d *unionDecl) {
 	b.WriteString("        }\n    }\n}\n")
 }
 
-// writeTagged writes the enum of a tagged union and its Wire implementation. A listed tag decodes
-// as its case, which is an error if a property the case does not use is set; any other tag
-// decodes as the Other case, which keeps every property.
+// writeTagged writes the enum of a tagged union and the helpers that decode and encode it among
+// a map's fields. A listed tag decodes as its case, which is an error if a member the case does
+// not use is set; any other tag decodes as the Unknown case, which keeps the tag and the map's other
+// entries as they are. A union
+// without a name is the whole structure and implements Wire with them; a named one is a field
+// of its struct, whose Wire implementation calls them.
 func writeTagged(b *strings.Builder, d *taggedDecl) {
 	tag := d.tag
 	b.WriteString(docComment(d.doc, ""))
 	if d.doc != "" {
 		b.WriteString("///\n")
 	}
-	fmt.Fprintf(b, "/// A protocol structure in Algorand's canonical encoding, whose `%s` decides which of its other\n", tag.key)
-	b.WriteString("/// fields it uses: each case holds those fields, and is encoded with its tag. Absent fields hold\n")
-	b.WriteString("/// their zero values, and fields holding their zero values are omitted when encoding.\n")
+	if d.standalone {
+		fmt.Fprintf(b, "/// A protocol structure in Algorand's canonical encoding, whose `%s` decides which of its other\n", tag.key)
+		b.WriteString("/// fields it uses: each case holds those fields, and is encoded with its tag. Absent fields hold\n")
+		b.WriteString("/// their zero values, and fields holding their zero values are omitted when encoding.\n")
+	} else {
+		fmt.Fprintf(b, "/// Decided by `%s`: each case holds the fields that its tag uses, which are encoded with the tag\n", tag.key)
+		b.WriteString("/// in the map of the structure that holds it.\n")
+	}
 	b.WriteString("#[derive(Clone, Debug, PartialEq)]\n")
 	fmt.Fprintf(b, "pub enum %s {\n", d.name)
 	for _, v := range d.variants {
@@ -202,30 +210,38 @@ func writeTagged(b *strings.Builder, d *taggedDecl) {
 			fmt.Fprintf(b, "    %s(%s),\n", v.name, d.members[v.member].typ)
 		}
 	}
-	fmt.Fprintf(b, "    /// A value whose `%s` is not listed here, such as the zero value, with every field as it is.\n", tag.key)
+	fmt.Fprintf(b, "    /// A value whose `%s` is not listed here, such as the zero value or a type added later.\n", tag.key)
 	fmt.Fprintf(b, "    %s {\n", otherVariant)
-	for _, m := range d.members {
-		b.WriteString(docComment(m.doc, "        "))
-		fmt.Fprintf(b, "        %s: %s,\n", m.name, m.typ)
-	}
+	b.WriteString(docComment(tag.doc, "        "))
+	fmt.Fprintf(b, "        %s: %s,\n", tag.name, tag.typ)
+	b.WriteString("        /// The map's other entries, as they were decoded, which are encoded again as they are. They\n")
+	b.WriteString("        /// are in the encoding that they were decoded from: in JSON, an address is a string.\n")
+	fmt.Fprintf(b, "        %s: WireValue,\n", rawMember)
 	b.WriteString("    },\n}\n\n")
 
-	// otherPattern binds the Other case's members to f0, f1, and so on, so that a member cannot
-	// shadow a local variable.
-	var binds, zeros []string
-	for i, m := range d.members {
-		binds = append(binds, fmt.Sprintf("%s: f%d", m.name, i))
-		zeros = append(zeros, fmt.Sprintf("f%d.is_wire_zero()", i))
-	}
-	otherPattern := fmt.Sprintf("%s::%s { %s }", d.name, otherVariant, strings.Join(binds, ", "))
 	tagConst := func(v taggedVariant) string { return tag.typ + "::" + v.tagConst }
+	otherPattern := fmt.Sprintf("%s::%s { %s: tag, %s }", d.name, otherVariant, tag.name, rawMember)
+	read := func(m field) string {
+		if m.embedded {
+			return fmt.Sprintf("%s::from_wire(value, ctx)?", m.typ)
+		}
+		return fmt.Sprintf("o.or_zero(%s)?", rustString(m.key))
+	}
+	write := func(m field, v string) string {
+		if m.embedded {
+			return fmt.Sprintf("o.embed(%s)", v)
+		}
+		return fmt.Sprintf("o.set_if_non_zero(%s, %s)", rustString(m.key), v)
+	}
+	var excluded []string
+	for _, k := range d.rawExcluded {
+		excluded = append(excluded, rustString(k))
+	}
 
 	fmt.Fprintf(b, "/// The zero value, every field zero, which is the %s case.\n", otherVariant)
-	fmt.Fprintf(b, "impl Default for %s {\n    fn default() -> Self {\n        %s::%s {\n", d.name, d.name, otherVariant)
-	for _, m := range d.members {
-		fmt.Fprintf(b, "            %s: Default::default(),\n", m.name)
-	}
-	b.WriteString("        }\n    }\n}\n\n")
+	fmt.Fprintf(b, "impl Default for %s {\n    fn default() -> Self {\n", d.name)
+	fmt.Fprintf(b, "        %s::%s { %s: Default::default(), %s: WireValue::Map(Vec::new()) }\n", d.name, otherVariant, tag.name, rawMember)
+	b.WriteString("    }\n}\n\n")
 
 	fmt.Fprintf(b, "impl %s {\n", d.name)
 	fmt.Fprintf(b, "    /// The value of `%s`, which decides the case.\n", tag.key)
@@ -238,37 +254,35 @@ func writeTagged(b *strings.Builder, d *taggedDecl) {
 		fmt.Fprintf(b, "            %s => %s,\n", pattern, tagConst(v))
 	}
 	fmt.Fprintf(b, "            %s::%s { %s, .. } => %s.clone(),\n", d.name, otherVariant, tag.name, tag.name)
-	b.WriteString("        }\n    }\n}\n\n")
+	b.WriteString("        }\n    }\n\n")
 
-	fmt.Fprintf(b, "impl Wire for %s {\n", d.name)
-	b.WriteString("    fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {\n")
-	fmt.Fprintf(b, "        let o = WireObject::new(value, ctx, %s)?;\n", rustString(d.name))
+	b.WriteString("    /// Decodes the union from the fields of `o`, the map `value`.\n")
+	b.WriteString("    pub(crate) fn from_wire_fields(o: &WireObject<'_>, value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {\n")
+	if !d.hasEmbedded() {
+		b.WriteString("        let _ = ctx;\n")
+	}
 	fmt.Fprintf(b, "        let tag: %s = o.or_zero(%s)?;\n", tag.typ, rustString(tag.key))
 	for _, v := range d.variants {
 		fmt.Fprintf(b, "        if tag == %s {\n", tagConst(v))
 		for _, j := range v.unused {
 			m := d.members[j]
-			fmt.Fprintf(b, "            o.unused::<%s>(%s, %s)?;\n", m.typ, rustString(m.key), rustString(v.name))
+			if m.embedded {
+				fmt.Fprintf(b, "            o.unused_embedded::<%s>(value, ctx, %s, %s)?;\n", m.typ, rustString(m.typ), rustString(v.name))
+			} else {
+				fmt.Fprintf(b, "            o.unused::<%s>(%s, %s)?;\n", m.typ, rustString(m.key), rustString(v.name))
+			}
 		}
 		if v.member < 0 {
 			fmt.Fprintf(b, "            return Ok(%s::%s);\n", d.name, v.name)
 		} else {
-			fmt.Fprintf(b, "            return Ok(%s::%s(o.or_zero(%s)?));\n", d.name, v.name, rustString(d.members[v.member].key))
+			fmt.Fprintf(b, "            return Ok(%s::%s(%s));\n", d.name, v.name, read(d.members[v.member]))
 		}
 		b.WriteString("        }\n")
 	}
-	fmt.Fprintf(b, "        Ok(%s::%s {\n", d.name, otherVariant)
-	for _, m := range d.members {
-		if m.key == tag.key {
-			fmt.Fprintf(b, "            %s: tag,\n", m.name)
-		} else {
-			fmt.Fprintf(b, "            %s: o.or_zero(%s)?,\n", m.name, rustString(m.key))
-		}
-	}
-	b.WriteString("        })\n    }\n\n")
+	fmt.Fprintf(b, "        Ok(%s::%s { %s: tag, %s: value.map_without(&[%s]) })\n    }\n\n", d.name, otherVariant, tag.name, rawMember, strings.Join(excluded, ", "))
 
-	b.WriteString("    fn to_wire(&self, ctx: WireContext) -> WireValue {\n")
-	b.WriteString("        let mut o = WireObjectBuilder::new(ctx.model(true));\n        match self {\n")
+	b.WriteString("    /// Encodes the union into `o`.\n")
+	b.WriteString("    pub(crate) fn to_wire_fields(&self, o: &mut WireObjectBuilder) {\n        match self {\n")
 	for _, v := range d.variants {
 		if v.member < 0 {
 			fmt.Fprintf(b, "            %s::%s => o.set_if_non_zero(%s, &%s),\n", d.name, v.name, rustString(tag.key), tagConst(v))
@@ -276,15 +290,15 @@ func writeTagged(b *strings.Builder, d *taggedDecl) {
 		}
 		fmt.Fprintf(b, "            %s::%s(v) => {\n", d.name, v.name)
 		fmt.Fprintf(b, "                o.set_if_non_zero(%s, &%s);\n", rustString(tag.key), tagConst(v))
-		fmt.Fprintf(b, "                o.set_if_non_zero(%s, v);\n            }\n", rustString(d.members[v.member].key))
+		fmt.Fprintf(b, "                %s;\n            }\n", write(d.members[v.member], "v"))
 	}
 	fmt.Fprintf(b, "            %s => {\n", otherPattern)
-	for i, m := range d.members {
-		fmt.Fprintf(b, "                o.set_if_non_zero(%s, f%d);\n", rustString(m.key), i)
-	}
-	b.WriteString("            }\n        }\n        o.finish()\n    }\n\n")
+	fmt.Fprintf(b, "                o.set_if_non_zero(%s, tag);\n", rustString(tag.key))
+	fmt.Fprintf(b, "                o.extend_raw(%s);\n            }\n", rawMember)
+	b.WriteString("        }\n    }\n\n")
 
-	b.WriteString("    fn is_wire_zero(&self) -> bool {\n        match self {\n")
+	b.WriteString("    /// Whether every field of the union is zero, so that it encodes as nothing.\n")
+	b.WriteString("    pub(crate) fn fields_are_zero(&self) -> bool {\n        match self {\n")
 	for _, v := range d.variants {
 		if v.member < 0 {
 			fmt.Fprintf(b, "            %s::%s => %s.is_wire_zero(),\n", d.name, v.name, tagConst(v))
@@ -292,8 +306,20 @@ func writeTagged(b *strings.Builder, d *taggedDecl) {
 			fmt.Fprintf(b, "            %s::%s(v) => %s.is_wire_zero() && v.is_wire_zero(),\n", d.name, v.name, tagConst(v))
 		}
 	}
-	fmt.Fprintf(b, "            %s => %s,\n", otherPattern, strings.Join(zeros, " && "))
+	fmt.Fprintf(b, "            %s => tag.is_wire_zero() && %s.is_empty_map(),\n", otherPattern, rawMember)
 	b.WriteString("        }\n    }\n}\n")
+
+	if !d.standalone {
+		return
+	}
+	fmt.Fprintf(b, "\nimpl Wire for %s {\n", d.name)
+	b.WriteString("    fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {\n")
+	fmt.Fprintf(b, "        let o = WireObject::new(value, ctx, %s)?;\n", rustString(d.name))
+	b.WriteString("        Self::from_wire_fields(&o, value, ctx)\n    }\n\n")
+	b.WriteString("    fn to_wire(&self, ctx: WireContext) -> WireValue {\n")
+	b.WriteString("        let mut o = WireObjectBuilder::new(ctx.model(true));\n")
+	b.WriteString("        self.to_wire_fields(&mut o);\n        o.finish()\n    }\n\n")
+	b.WriteString("    fn is_wire_zero(&self) -> bool {\n        self.fields_are_zero()\n    }\n}\n")
 }
 
 func writeStruct(b *strings.Builder, d *structDecl) {
@@ -339,6 +365,8 @@ func writeStruct(b *strings.Builder, d *structDecl) {
 				expr = fmt.Sprintf("%s::from_wire(value, ctx)?", f.typ)
 			case f.union != nil:
 				expr = fmt.Sprintf("%s::from_wire_fields(&o)?", f.typ)
+			case f.tagged != nil:
+				expr = fmt.Sprintf("%s::from_wire_fields(&o, value, ctx)?", f.typ)
 			case f.optional:
 				expr = fmt.Sprintf("o.optional(%s)?", rustString(f.key))
 			case d.canonical:
@@ -365,6 +393,8 @@ func writeStruct(b *strings.Builder, d *structDecl) {
 			fmt.Fprintf(b, "        o.embed(&self.%s);\n", f.name)
 		case f.union != nil:
 			fmt.Fprintf(b, "        if let Some(v) = &self.%s {\n            v.to_wire_fields(&mut o);\n        }\n", f.name)
+		case f.tagged != nil:
+			fmt.Fprintf(b, "        self.%s.to_wire_fields(&mut o);\n", f.name)
 		case f.optional:
 			fmt.Fprintf(b, "        o.set_if_present(%s, &self.%s);\n", rustString(f.key), f.name)
 		case d.canonical:
@@ -379,7 +409,9 @@ func writeStruct(b *strings.Builder, d *structDecl) {
 		b.WriteString("\n    fn is_wire_zero(&self) -> bool {\n")
 		var conds []string
 		for _, f := range d.fields {
-			if f.union != nil {
+			if f.tagged != nil {
+				conds = append(conds, "self."+f.name+".fields_are_zero()")
+			} else if f.union != nil {
 				conds = append(conds, fmt.Sprintf("self.%s.as_ref().map_or(true, %s::is_wire_zero)", f.name, f.typ))
 			} else if f.optional {
 				conds = append(conds, "self."+f.name+".is_none()")

@@ -166,7 +166,7 @@ document itself (`model.go`) instead of using `spec.API`:
   ambiguous.
 - **Fields**: every type implements `Default`, which is the zero value of a
   canonical field, so a model is built with
-  `Transaction { amount: 5, ..Default::default() }`. Optional fields are
+  `PaymentTxnFields { amount: 5, ..Default::default() }`. Optional fields are
   `Option<T>`. Byte arrays are `Bytes`, a newtype over `Vec<u8>`, because a
   blanket `Vec<T>` encoding cannot also encode `Vec<u8>` as msgpack bin.
   A struct that contains itself without a `Vec` or map in between cannot be
@@ -180,7 +180,7 @@ document itself (`model.go`) instead of using `spec.API`:
   integers or cannot keep raw bytes in a msgpack str or sort keys
   canonically.
 - **Enums** accept values they do not list. They are newtypes with associated
-  constants: `TransactionType(Cow<'static, str>)` with `TransactionType::PAY`,
+  constants: `TransactionType(Cow<'static, str>)` with `TransactionType::PAYMENT`,
   and `OnCompletion(u64)` with `OnCompletion::NO_OP`. An integer enum takes its
   value names from `x-enum-varnames`, which its `Display` uses, and their
   documentation from `x-enum-descriptions`. A string enum's constants are
@@ -208,11 +208,21 @@ document itself (`model.go`) instead of using `spec.API`:
   `x-algorand-tagged`, is an enum with a case per value of the tag's enum.
   `ValueDelta` is `SetBytes(ByteString)`, `SetUint(u64)`, or `Delete`, by its
   `at` (`DeltaAction`), whose `x-enum-varnames` name the cases. A tag it does
-  not list, including the zero value (its `Default`), decodes as `Other`,
-  which keeps every field, so that a new action round-trips. A listed tag with
+  not list, including the zero value (its `Default`), decodes as `Unknown`,
+  which keeps the tag and `raw`, the map's other entries as they were decoded
+  (for `Transaction`, those outside its header), unknown keys included, so
+  that a type or action added later re-encodes to the same bytes. A listed tag with
   a field its case does not use fails to decode. Without a `name`, the
-  extension makes the schema itself the enum; the form with a `name`, a union
-  held by a field, is for `Transaction` and is not generated yet.
+  extension makes the schema itself the enum. With a `name`, the union is a
+  field of the struct beside the members no variant uses, and a case can hold
+  an `allOf` part: `Transaction` is
+  `{ header: TransactionHeader, fields: TransactionFields }`, where
+  `TransactionFields::Payment(PaymentTxnFields)` and the other types hold
+  their embedded fields (`Heartbeat` holds `hb`), named after
+  `TransactionType`'s `x-enum-varnames` (`TransactionType::PAYMENT`). A
+  transaction with fields of another type fails to decode, as a node rejects
+  it. An `x-go-name` next to an `allOf` `$ref` names its field (`header`), and
+  the extension's `field` names the union's (`fields`).
 - **Clients**: `AlgodClient` and `IndexerClient` have one `async fn` per
   operation returning `Result<T, Error>`. Path parameters and other required
   parameters are arguments. The optional ones are fields of a generated

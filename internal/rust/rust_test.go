@@ -333,7 +333,7 @@ func TestExclusive(t *testing.T) {
 	}
 }
 
-// TestTagged checks that a tagged schema becomes an enum with a case per tag value and an Other
+// TestTagged checks that a tagged schema becomes an enum with a case per tag value and an Unknown
 // case, and that the extension is rejected where it cannot be generated.
 func TestTagged(t *testing.T) {
 	tagged := func(variants string) string {
@@ -383,6 +383,66 @@ func TestTagged(t *testing.T) {
 	b = newTestBuilder(root)
 	if err := b.schemaModel("Good", components.Obj("Good")); err == nil || !strings.Contains(err.Error(), "only protocol structures") {
 		t.Errorf("schemaModel of a non-canonical union = %v", err)
+	}
+}
+
+// TestNamedTagged checks that a named tagged union is a field of its struct, holding the allOf
+// parts and properties that its variants use, beside the struct's other members.
+func TestNamedTagged(t *testing.T) {
+	named := func(variants string) string {
+		return `{"allOf": [{"$ref": "#/components/schemas/Head", "x-go-name": "Header"}, {"$ref": "#/components/schemas/A"}, {"$ref": "#/components/schemas/B"}],
+			"properties": {"t": {"$ref": "#/components/schemas/Kind"}, "c": {"type": "integer"}, "z": {"type": "integer"}},
+			"x-algorand-tagged": {"name": "Body", "field": "Fields", "description": "d", "tag": "t", "variants": [` + variants + `]}}`
+	}
+	root := loadTestDoc(t, `{"openapi": "3.1.0", "paths": {}, "components": {"schemas": {
+		"Kind": {"type": "string", "enum": ["a", "b", "c"]},
+		"Head": {"properties": {"h": {"type": "integer"}}},
+		"A": {"properties": {"a": {"type": "integer"}}},
+		"B": {"properties": {"b": {"type": "integer"}}},
+		"Good": `+named(`{"value": "a", "schema": {"$ref": "#/components/schemas/A"}}, {"value": "b", "schema": {"$ref": "#/components/schemas/B"}}, {"value": "c", "properties": ["c"]}`)+`,
+		"NotAPart": `+named(`{"value": "a", "schema": {"$ref": "#/components/schemas/Kind"}}, {"value": "b", "schema": {"$ref": "#/components/schemas/B"}}, {"value": "c", "properties": ["c"]}`)+`}}}`)
+	components := root.Obj("components").Obj("schemas")
+	canonical := map[string]bool{"Good": true, "NotAPart": true, "Head": true, "A": true, "B": true}
+
+	b := newTestBuilder(root)
+	b.canonical = canonical
+	if err := b.schemaModel("Good", components.Obj("Good")); err != nil {
+		t.Fatal(err)
+	}
+	d := b.api.decls["Good"].(*structDecl)
+	var fields []string
+	for _, f := range d.fields {
+		fields = append(fields, f.name+":"+f.typ)
+	}
+	if want := "header:Head fields:Body z:u64"; strings.Join(fields, " ") != want {
+		t.Errorf("Good fields = %v, want %s", fields, want)
+	}
+	u, ok := b.api.decls["Body"].(*taggedDecl)
+	if !ok || u.standalone {
+		t.Fatalf("Body = %+v", b.api.decls["Body"])
+	}
+	var members, variants []string
+	for _, m := range u.members {
+		members = append(members, fmt.Sprintf("%s:%s:%t", m.name, m.typ, m.embedded))
+	}
+	for _, v := range u.variants {
+		variants = append(variants, fmt.Sprintf("%s:%d:%v", v.name, v.member, v.unused))
+	}
+	if want := "a:A:true b:B:true c:u64:false t:Kind:false"; strings.Join(members, " ") != want {
+		t.Errorf("Body members = %v, want %s", members, want)
+	}
+	if want := "A:0:[1 2] B:1:[0 2] C:2:[0 1]"; strings.Join(variants, " ") != want {
+		t.Errorf("Body variants = %v, want %s", variants, want)
+	}
+	// Unknown's raw entries leave out the tag and the keys of the struct's other members.
+	if want := "t h z"; strings.Join(u.rawExcluded, " ") != want {
+		t.Errorf("Body rawExcluded = %v, want %s", u.rawExcluded, want)
+	}
+
+	b = newTestBuilder(root)
+	b.canonical = canonical
+	if err := b.schemaModel("NotAPart", components.Obj("NotAPart")); err == nil || !strings.Contains(err.Error(), "is not an allOf part") {
+		t.Errorf("schemaModel(NotAPart) = %v", err)
 	}
 }
 

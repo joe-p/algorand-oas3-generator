@@ -97,6 +97,30 @@ impl WireValue {
         }
     }
 
+    /// The entries of a map whose keys are not among `keys`, as a map, kept as they are. A model
+    /// keeps the fields it does not know this way, so that it can encode them again.
+    pub fn map_without(&self, keys: &[&str]) -> WireValue {
+        match self {
+            WireValue::Map(entries) => WireValue::Map(
+                entries
+                    .iter()
+                    .filter(|(k, _)| key_name(k).map_or(true, |name| !keys.contains(&name.as_str())))
+                    .cloned()
+                    .collect(),
+            ),
+            _ => WireValue::Map(Vec::new()),
+        }
+    }
+
+    /// Whether the value is null or an empty map, which holds no fields.
+    pub fn is_empty_map(&self) -> bool {
+        match self {
+            WireValue::Null => true,
+            WireValue::Map(entries) => entries.is_empty(),
+            _ => false,
+        }
+    }
+
     pub(crate) fn kind(&self) -> &'static str {
         match self {
             WireValue::Null => "null",
@@ -260,6 +284,15 @@ pub trait WireKey: Sized + Ord {
     fn to_wire_key(&self, ctx: WireContext) -> WireValue;
 }
 
+/// The field name of a model's map key: a string, or bytes read as UTF-8.
+fn key_name(key: &WireValue) -> Option<String> {
+    match key {
+        WireValue::String(s) => Some(s.clone()),
+        WireValue::BinaryString(d) | WireValue::Bytes(d) => Some(String::from_utf8_lossy(d).into_owned()),
+        _ => None,
+    }
+}
+
 /// The fields of a model's map, for the model's generated decoder.
 pub struct WireObject<'a> {
     fields: BTreeMap<String, &'a WireValue>,
@@ -274,10 +307,8 @@ impl<'a> WireObject<'a> {
         };
         let mut fields = BTreeMap::new();
         for (key, v) in entries {
-            let name = match key {
-                WireValue::String(s) => s.clone(),
-                WireValue::BinaryString(d) | WireValue::Bytes(d) => String::from_utf8_lossy(d).into_owned(),
-                _ => return Err(WireError::new(format!("unexpected map key {:?}", key)).prefixed(type_name)),
+            let Some(name) = key_name(key) else {
+                return Err(WireError::new(format!("unexpected map key {:?}", key)).prefixed(type_name));
             };
             fields.insert(name, v);
         }
@@ -313,6 +344,21 @@ impl<'a> WireObject<'a> {
             return Ok(());
         }
         Err(WireError::new(format!("not used by {}", case)).prefixed(key).prefixed(self.type_name))
+    }
+
+    /// Checks that the fields of the embedded structure `part`, decoded from this map, `value`,
+    /// all hold their zero values, since the structure's case `case` does not use them.
+    pub fn unused_embedded<T: Wire>(
+        &self,
+        value: &WireValue,
+        ctx: WireContext,
+        part: &str,
+        case: &str,
+    ) -> Result<(), WireError> {
+        if T::from_wire(value, ctx)?.is_wire_zero() {
+            return Ok(());
+        }
+        Err(WireError::new(format!("{} fields are not used by {}", part, case)).prefixed(self.type_name))
     }
 
     /// Decodes a field of a protocol structure that belongs to a set of which at most one may be
@@ -371,6 +417,13 @@ impl WireObjectBuilder {
     pub fn embed<T: Wire>(&mut self, value: &T) {
         if let WireValue::Map(fields) = value.to_wire(self.ctx) {
             self.entries.extend(fields);
+        }
+    }
+
+    /// Adds the entries of `raw`, a map of fields kept as they were decoded, as they are.
+    pub fn extend_raw(&mut self, raw: &WireValue) {
+        if let WireValue::Map(entries) = raw {
+            self.entries.extend(entries.iter().cloned());
         }
     }
 
