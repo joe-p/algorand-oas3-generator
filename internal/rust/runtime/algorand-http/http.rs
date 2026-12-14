@@ -13,10 +13,45 @@ pub type BoxFuture<'a, T> = Pin<std::boxed::Box<dyn Future<Output = T> + Send + 
 /// The error of an `HttpTransport`, such as a connection failure.
 pub type TransportError = std::boxed::Box<dyn std::error::Error + Send + Sync>;
 
+/// The method of an HTTP request.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Method {
+    #[default]
+    Get,
+    Head,
+    Post,
+    Put,
+    Patch,
+    Delete,
+    Options,
+}
+
+impl Method {
+    /// The method's name, such as "GET".
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Method::Get => "GET",
+            Method::Head => "HEAD",
+            Method::Post => "POST",
+            Method::Put => "PUT",
+            Method::Patch => "PATCH",
+            Method::Delete => "DELETE",
+            Method::Options => "OPTIONS",
+        }
+    }
+}
+
+impl fmt::Display for Method {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// An HTTP request to the REST API, relative to the server's base URL.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HttpRequest {
-    pub method: String,
+    pub method: Method,
     /// The percent-encoded path, such as "/v2/accounts/ABC".
     pub path: String,
     /// The query parameters, not yet percent-encoded.
@@ -83,6 +118,7 @@ impl std::error::Error for ApiError {}
 
 /// An error calling the REST API.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Error {
     /// The transport failed to send the request or receive the response.
     Transport(TransportError),
@@ -176,39 +212,36 @@ pub fn path_component<T: QueryValue + ?Sized>(value: &T) -> String {
     percent_encode(&value.query_string(), is_path_segment)
 }
 
-/// The shared request logic of the generated clients.
-pub struct ApiRequest;
-
-impl ApiRequest {
-    /// Sends a request and returns the response body, or fails with `Error::Api` for a status
-    /// other than 2xx. `body` is the request body and its content type.
-    pub async fn send(
-        transport: &dyn HttpTransport,
-        method: &str,
-        path: String,
-        query: QueryItems,
-        body: Option<(Vec<u8>, &str)>,
-    ) -> Result<Vec<u8>, Error> {
-        let mut request = HttpRequest { method: method.to_owned(), path, query: query.items, ..Default::default() };
-        if let Some((data, content_type)) = body {
-            request.headers.push(("Content-Type".to_owned(), content_type.to_owned()));
-            request.body = Some(data);
-        }
-        let response = transport.send(request).await.map_err(Error::Transport)?;
-        if !(200..300).contains(&response.status) {
-            return Err(Error::Api(ApiError {
-                status: response.status,
-                message: error_message(&response),
-                body: response.body,
-            }));
-        }
-        Ok(response.body)
+/// Sends a request and returns the response body, or fails with `Error::Api` for a status other
+/// than 2xx. `body` is the request body and its content type. The generated clients call it.
+#[doc(hidden)]
+pub async fn send_request(
+    transport: &dyn HttpTransport,
+    method: Method,
+    path: String,
+    query: QueryItems,
+    body: Option<(Vec<u8>, &str)>,
+) -> Result<Vec<u8>, Error> {
+    let mut request = HttpRequest { method, path, query: query.items, ..Default::default() };
+    if let Some((data, content_type)) = body {
+        request.headers.push(("Content-Type".to_owned(), content_type.to_owned()));
+        request.body = Some(data);
     }
-
-    /// Decodes a response body.
-    pub fn decode<T: Wire>(body: &[u8], format: WireFormat) -> Result<T, Error> {
-        Ok(T::decode(body, format)?)
+    let response = transport.send(request).await.map_err(Error::Transport)?;
+    if !(200..300).contains(&response.status) {
+        return Err(Error::Api(ApiError {
+            status: response.status,
+            message: error_message(&response),
+            body: response.body,
+        }));
     }
+    Ok(response.body)
+}
+
+/// Decodes a response body. The generated clients call it.
+#[doc(hidden)]
+pub fn decode_response<T: Wire>(body: &[u8], format: WireFormat) -> Result<T, Error> {
+    Ok(T::decode(body, format)?)
 }
 
 fn error_message(response: &HttpResponse) -> Option<String> {

@@ -44,8 +44,8 @@ impl AlgodClient {
     pub async fn account_application_information(&self, address: Address, application_id: u64) -> Result<AccountApplicationResponse, Error> {
         let query = QueryItems::new();
         let path = format!("/v2/accounts/{}/applications/{}", path_component(&address), path_component(&application_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Lookup an account's application holdings (local state and params if the account is the creator).
@@ -59,8 +59,8 @@ impl AlgodClient {
         query.add_optional("limit", &params.limit);
         query.add_optional("next", &params.next);
         let path = format!("/v2/accounts/{}/applications", path_component(&address));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Given a specific account public key and asset ID, this call returns the account's asset holding and asset parameters (if either exist). Asset parameters will only be returned if the provided address is the asset's creator.
@@ -71,8 +71,8 @@ impl AlgodClient {
     pub async fn account_asset_information(&self, address: Address, asset_id: u64) -> Result<AccountAssetResponse, Error> {
         let query = QueryItems::new();
         let path = format!("/v2/accounts/{}/assets/{}", path_component(&address), path_component(&asset_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Lookup an account's asset holdings.
@@ -85,8 +85,8 @@ impl AlgodClient {
         query.add_optional("limit", &params.limit);
         query.add_optional("next", &params.next);
         let path = format!("/v2/accounts/{}/assets", path_component(&address));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Given a specific account public key, this call returns the account's status, balance and spendable amounts
@@ -98,8 +98,8 @@ impl AlgodClient {
         let mut query = QueryItems::new();
         query.add_optional("exclude", &params.exclude);
         let path = format!("/v2/accounts/{}", path_component(&address));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Given an application ID and box name, it returns the round, box name, and value (each base64 encoded). Box names must be in the goal app call arg encoding form 'encoding:value'. For ints, use the form 'int:1234'. For raw bytes, use the form 'b64:A=='. For printable strings, use the form 'str:hello'. For addresses, use the form 'addr:XYZ...'.
@@ -107,12 +107,12 @@ impl AlgodClient {
     /// Arguments:
     /// - `application_id`: An application identifier.
     /// - `name`: A box name, in the goal app call arg form 'encoding:value'. For ints, use the form 'int:1234'. For raw bytes, use the form 'b64:A=='. For printable strings, use the form 'str:hello'. For addresses, use the form 'addr:XYZ...'.
-    pub async fn get_application_box_by_name(&self, application_id: u64, name: String) -> Result<Box, Error> {
+    pub async fn get_application_box_by_name(&self, application_id: u64, name: &str) -> Result<AppBox, Error> {
         let mut query = QueryItems::new();
-        query.add("name", &name);
+        query.add("name", name);
         let path = format!("/v2/applications/{}/box", path_component(&application_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Given an application ID, return all box names. No particular ordering is guaranteed. Request fails when client or server-side configured limits prevent returning all box names.
@@ -133,8 +133,8 @@ impl AlgodClient {
         query.add_optional("prefix", &params.prefix);
         query.add_optional("round", &params.round);
         let path = format!("/v2/applications/{}/boxes", path_component(&application_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Given a application ID, it returns application information including creator, approval and clear programs, global and local schemas, and global state.
@@ -144,8 +144,8 @@ impl AlgodClient {
     pub async fn get_application_by_id(&self, application_id: u64) -> Result<Application, Error> {
         let query = QueryItems::new();
         let path = format!("/v2/applications/{}", path_component(&application_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Given a asset ID, it returns asset information including creator, name, total supply and special addresses.
@@ -155,8 +155,8 @@ impl AlgodClient {
     pub async fn get_asset_by_id(&self, asset_id: u64) -> Result<Asset, Error> {
         let query = QueryItems::new();
         let path = format!("/v2/assets/{}", path_component(&asset_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Get the block for the given round. JSON encoding is lossy for full blocks: non-UTF-8 bytes in application logs (dt.lg), state delta keys and values (dt.gd, dt.ld), and asset parameters (apar.an, apar.un, apar.au), including inside inner transactions, are replaced with U+FFFD (and distinct binary map keys can collide), and the block certificate (cert) is omitted. Use format=msgpack for lossless encoding.
@@ -169,8 +169,8 @@ impl AlgodClient {
         query.add_optional("header-only", &params.header_only);
         query.add("format", "msgpack");
         let path = format!("/v2/blocks/{}", path_component(&round));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Msgpack)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Msgpack)
     }
 
     /// Get the block hash for the block on the given round.
@@ -180,8 +180,8 @@ impl AlgodClient {
     pub async fn get_block_hash(&self, round: u64) -> Result<BlockHashResponse, Error> {
         let query = QueryItems::new();
         let path = format!("/v2/blocks/{}/hash", path_component(&round));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Get all of the logs from outer and inner app calls in the given round
@@ -191,16 +191,16 @@ impl AlgodClient {
     pub async fn get_block_logs(&self, round: u64) -> Result<BlockLogsResponse, Error> {
         let query = QueryItems::new();
         let path = format!("/v2/blocks/{}/logs", path_component(&round));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Gets the current timestamp offset.
     pub async fn get_block_time_stamp_offset(&self) -> Result<GetBlockTimeStampOffsetResponse, Error> {
         let query = QueryItems::new();
         let path = "/v2/devmode/blocks/offset".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Get the top level transaction IDs for the block on the given round.
@@ -210,16 +210,16 @@ impl AlgodClient {
     pub async fn get_block_txids(&self, round: u64) -> Result<BlockTxidsResponse, Error> {
         let query = QueryItems::new();
         let path = format!("/v2/blocks/{}/txids", path_component(&round));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Returns the entire genesis file in json.
     pub async fn get_genesis(&self) -> Result<Genesis, Error> {
         let query = QueryItems::new();
         let path = "/genesis".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Get ledger deltas for a round. JSON encoding is lossy: non-UTF-8 bytes in KV/box keys (KvMods), application global/local state keys and values (gs, tkv, tb), and asset parameters (an, un, au) are replaced with U+FFFD (and distinct binary map keys can collide), and Txleases is always null. Use format=msgpack for lossless encoding.
@@ -230,8 +230,8 @@ impl AlgodClient {
         let mut query = QueryItems::new();
         query.add("format", "msgpack");
         let path = format!("/v2/deltas/{}", path_component(&round));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Msgpack)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Msgpack)
     }
 
     /// Get a ledger delta for a given transaction group. JSON encoding is lossy: non-UTF-8 bytes in KV/box keys (KvMods), application global/local state keys and values (gs, tkv, tb), and asset parameters (an, un, au) are replaced with U+FFFD (and distinct binary map keys can collide), and Txleases is always null. Use format=msgpack for lossless encoding.
@@ -242,8 +242,8 @@ impl AlgodClient {
         let mut query = QueryItems::new();
         query.add("format", "msgpack");
         let path = format!("/v2/deltas/txn/group/{}", path_component(&id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Msgpack)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Msgpack)
     }
 
     /// Gets a proof for a given light block header inside a state proof commitment
@@ -253,8 +253,8 @@ impl AlgodClient {
     pub async fn get_light_block_header_proof(&self, round: u64) -> Result<LightBlockHeaderProof, Error> {
         let query = QueryItems::new();
         let path = format!("/v2/blocks/{}/lightheader/proof", path_component(&round));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Get the list of pending transactions, sorted by priority, in decreasing order, truncated at the end at MAX. If MAX = 0, returns all pending transactions. JSON encoding is lossy for non-UTF-8 bytes in asset parameters (apar.{an,un,au}), which are replaced with U+FFFD. Use format=msgpack for lossless encoding.
@@ -266,8 +266,8 @@ impl AlgodClient {
         query.add_optional("max", &params.max);
         query.add("format", "msgpack");
         let path = "/v2/transactions/pending".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Msgpack)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Msgpack)
     }
 
     /// Get the list of pending transactions by address, sorted by priority, in decreasing order, truncated at the end at MAX. If MAX = 0, returns all pending transactions. JSON encoding is lossy for non-UTF-8 bytes in asset parameters (apar.{an,un,au}), which are replaced with U+FFFD. Use format=msgpack for lossless encoding.
@@ -280,15 +280,15 @@ impl AlgodClient {
         query.add_optional("max", &params.max);
         query.add("format", "msgpack");
         let path = format!("/v2/accounts/{}/transactions/pending", path_component(&address));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Msgpack)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Msgpack)
     }
 
     /// Returns OK if healthy and fully caught up.
     pub async fn get_ready(&self) -> Result<(), Error> {
         let query = QueryItems::new();
         let path = "/ready".to_owned();
-        ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
+        send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
         Ok(())
     }
 
@@ -299,32 +299,32 @@ impl AlgodClient {
     pub async fn get_state_proof(&self, round: u64) -> Result<StateProof, Error> {
         let query = QueryItems::new();
         let path = format!("/v2/stateproofs/{}", path_component(&round));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Gets the current node status.
     pub async fn get_status(&self) -> Result<NodeStatusResponse, Error> {
         let query = QueryItems::new();
         let path = "/v2/status".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Get the current supply reported by the ledger.
     pub async fn get_supply(&self) -> Result<SupplyResponse, Error> {
         let query = QueryItems::new();
         let path = "/v2/ledger/supply".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Gets the minimum sync round for the ledger.
     pub async fn get_sync_round(&self) -> Result<GetSyncRoundResponse, Error> {
         let query = QueryItems::new();
         let path = "/v2/ledger/sync".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Get ledger deltas for transaction groups in a given round. JSON encoding is lossy: non-UTF-8 bytes in KV/box keys (KvMods), application global/local state keys and values (gs, tkv, tb), and asset parameters (an, un, au) are replaced with U+FFFD (and distinct binary map keys can collide), and Txleases is always null. Use format=msgpack for lossless encoding.
@@ -335,8 +335,8 @@ impl AlgodClient {
         let mut query = QueryItems::new();
         query.add("format", "msgpack");
         let path = format!("/v2/deltas/{}/txn/group", path_component(&round));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Msgpack)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Msgpack)
     }
 
     /// Get a proof for a transaction in a block.
@@ -349,23 +349,23 @@ impl AlgodClient {
         let mut query = QueryItems::new();
         query.add_optional("hashtype", &params.hashtype);
         let path = format!("/v2/blocks/{}/transactions/{}/proof", path_component(&round), path_component(&txid));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Retrieves the supported API versions, binary build versions, and genesis information.
     pub async fn get_version(&self) -> Result<Version, Error> {
         let query = QueryItems::new();
         let path = "/versions".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Returns OK if healthy.
     pub async fn health_check(&self) -> Result<(), Error> {
         let query = QueryItems::new();
         let path = "/health".to_owned();
-        ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
+        send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
         Ok(())
     }
 
@@ -373,7 +373,7 @@ impl AlgodClient {
     pub async fn metrics(&self) -> Result<String, Error> {
         let query = QueryItems::new();
         let path = "/metrics".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
         Ok(String::from_utf8_lossy(&body).into_owned())
     }
 
@@ -381,6 +381,7 @@ impl AlgodClient {
     /// - transaction committed (committed round > 0)
     /// - transaction still in the pool (committed round = 0, pool error = "")
     /// - transaction removed from pool due to error (committed round = 0, pool error != "")
+    ///
     /// Or the transaction may have happened sufficiently long ago that the node no longer remembers it, and this will return an error.
     ///
     /// JSON encoding is lossy for non-UTF-8 bytes in asset parameters (txn.txn.apar.{an,un,au}, including inside inner-txns), which are replaced with U+FFFD; logs and state deltas on this endpoint are base64-encoded and lossless. Use format=msgpack for fully lossless encoding.
@@ -391,8 +392,8 @@ impl AlgodClient {
         let mut query = QueryItems::new();
         query.add("format", "msgpack");
         let path = format!("/v2/transactions/pending/{}", path_component(&txid));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Msgpack)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Msgpack)
     }
 
     /// Broadcasts a raw transaction or transaction group to the network.
@@ -404,8 +405,8 @@ impl AlgodClient {
         let mut query = QueryItems::new();
         query.add_optional("skip-pq-address-check", &params.skip_pq_address_check);
         let path = "/v2/transactions".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "POST", path, query, Some((rawtxn, "application/x-binary"))).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Post, path, query, Some((rawtxn, "application/x-binary"))).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Sets the timestamp offset (seconds) for blocks in dev mode. Providing an offset of 0 will unset this value and try to use the real clock for the timestamp.
@@ -415,7 +416,7 @@ impl AlgodClient {
     pub async fn set_block_time_stamp_offset(&self, offset: u64) -> Result<(), Error> {
         let query = QueryItems::new();
         let path = format!("/v2/devmode/blocks/offset/{}", path_component(&offset));
-        ApiRequest::send(self.transport.as_ref(), "POST", path, query, None).await?;
+        send_request(self.transport.as_ref(), Method::Post, path, query, None).await?;
         Ok(())
     }
 
@@ -426,7 +427,7 @@ impl AlgodClient {
     pub async fn set_sync_round(&self, round: u64) -> Result<(), Error> {
         let query = QueryItems::new();
         let path = format!("/v2/ledger/sync/{}", path_component(&round));
-        ApiRequest::send(self.transport.as_ref(), "POST", path, query, None).await?;
+        send_request(self.transport.as_ref(), Method::Post, path, query, None).await?;
         Ok(())
     }
 
@@ -434,20 +435,20 @@ impl AlgodClient {
     ///
     /// Arguments:
     /// - `request`: The transactions to simulate, along with any other inputs. JSON request bodies cannot represent non-UTF-8 bytes in asset parameters (apar.{an,un,au}); use application/msgpack for lossless input.
-    pub async fn simulate_transaction(&self, request: SimulateRequest) -> Result<SimulateResponse, Error> {
+    pub async fn simulate_transaction(&self, request: &SimulateRequest) -> Result<SimulateResponse, Error> {
         let mut query = QueryItems::new();
         query.add("format", "msgpack");
         let path = "/v2/transactions/simulate".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "POST", path, query, Some((request.encode(WireFormat::Msgpack), "application/msgpack"))).await?;
-        ApiRequest::decode(&body, WireFormat::Msgpack)
+        let body = send_request(self.transport.as_ref(), Method::Post, path, query, Some((request.encode(WireFormat::Msgpack), "application/msgpack"))).await?;
+        decode_response(&body, WireFormat::Msgpack)
     }
 
     /// Returns the entire swagger spec in json.
     pub async fn swagger_json(&self) -> Result<WireValue, Error> {
         let query = QueryItems::new();
         let path = "/swagger.json".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Given TEAL source code in plain text, return base64 encoded program bytes and base32 SHA512_256 hash of program bytes (Address style). This endpoint is only enabled when a node's configuration file sets EnableDeveloperAPI to true.
@@ -459,8 +460,8 @@ impl AlgodClient {
         let mut query = QueryItems::new();
         query.add_optional("sourcemap", &params.sourcemap);
         let path = "/v2/teal/compile".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "POST", path, query, Some((source, "text/plain"))).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Post, path, query, Some((source, "text/plain"))).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Given the program bytes, return the TEAL source code in plain text. This endpoint is only enabled when a node's configuration file sets EnableDeveloperAPI to true.
@@ -470,23 +471,23 @@ impl AlgodClient {
     pub async fn teal_disassemble(&self, source: Vec<u8>) -> Result<DisassembleResponse, Error> {
         let query = QueryItems::new();
         let path = "/v2/teal/disassemble".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "POST", path, query, Some((source, "application/x-binary"))).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Post, path, query, Some((source, "application/x-binary"))).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Get parameters for constructing a new transaction
     pub async fn transaction_params(&self) -> Result<TransactionParametersResponse, Error> {
         let query = QueryItems::new();
         let path = "/v2/transactions/params".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Unset the ledger sync round.
     pub async fn unset_sync_round(&self) -> Result<(), Error> {
         let query = QueryItems::new();
         let path = "/v2/ledger/sync".to_owned();
-        ApiRequest::send(self.transport.as_ref(), "DELETE", path, query, None).await?;
+        send_request(self.transport.as_ref(), Method::Delete, path, query, None).await?;
         Ok(())
     }
 
@@ -497,13 +498,13 @@ impl AlgodClient {
     pub async fn wait_for_block(&self, round: u64) -> Result<NodeStatusResponse, Error> {
         let query = QueryItems::new();
         let path = format!("/v2/status/wait-for-block-after/{}", path_component(&round));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 }
 
 /// The optional parameters of [`AlgodClient::account_applications_information`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct AccountApplicationsInformationParams {
     /// Include additional items in the response. Use `params` to include full application parameters (global state, schema, etc.). Multiple values can be comma-separated. Defaults to returning only application IDs and local state.
     pub include: Option<Vec<AccountApplicationsInclude>>,
@@ -514,7 +515,7 @@ pub struct AccountApplicationsInformationParams {
 }
 
 /// The optional parameters of [`AlgodClient::account_assets_information`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct AccountAssetsInformationParams {
     /// Maximum number of results to return.
     pub limit: Option<u64>,
@@ -523,14 +524,14 @@ pub struct AccountAssetsInformationParams {
 }
 
 /// The optional parameters of [`AlgodClient::account_information`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct AccountInformationParams {
     /// Exclude additional items from the account. Use `all` to exclude asset holdings, application local state, created asset parameters, and created application parameters. Use `created-apps-params` to exclude only the parameters of created applications (returns only application IDs). Use `created-assets-params` to exclude only the parameters of created assets (returns only asset IDs). Multiple values can be comma-separated (e.g., `created-apps-params,created-assets-params`). Note: `all` and `none` cannot be combined with other values. Defaults to `none`.
     pub exclude: Option<Vec<AccountInformationExclude>>,
 }
 
 /// The optional parameters of [`AlgodClient::get_application_boxes`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct GetApplicationBoxesParams {
     /// Include additional items in the response. Use `values` to include box values. Multiple values can be comma-separated.
     pub include: Option<Vec<BoxesInclude>>,
@@ -547,28 +548,28 @@ pub struct GetApplicationBoxesParams {
 }
 
 /// The optional parameters of [`AlgodClient::get_block`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct GetBlockParams {
     /// If true, only the block header (exclusive of payset or certificate) may be included in response.
     pub header_only: Option<bool>,
 }
 
 /// The optional parameters of [`AlgodClient::get_pending_transactions`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct GetPendingTransactionsParams {
     /// Truncated number of transactions to display. If max=0, returns all pending txns.
     pub max: Option<u64>,
 }
 
 /// The optional parameters of [`AlgodClient::get_pending_transactions_by_address`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct GetPendingTransactionsByAddressParams {
     /// Truncated number of transactions to display. If max=0, returns all pending txns.
     pub max: Option<u64>,
 }
 
 /// The optional parameters of [`AlgodClient::get_transaction_proof`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct GetTransactionProofParams {
     /// The type of hash function used to create the proof, must be one of:
     /// * sha512_256
@@ -577,14 +578,14 @@ pub struct GetTransactionProofParams {
 }
 
 /// The optional parameters of [`AlgodClient::raw_transaction`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct RawTransactionParams {
     /// Skip off-curve address checks, including the check that rejects salted-key signature authorizer and LogicSig escrow (TEAL v13 or later) whose address is an Edwards25519 curve point. This should only be used if you understand the risks and know what you are doing.
     pub skip_pq_address_check: Option<bool>,
 }
 
 /// The optional parameters of [`AlgodClient::teal_compile`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TealCompileParams {
     /// When set to `true`, returns the source map of the program as a JSON. Defaults to `false`.
     pub sourcemap: Option<bool>,

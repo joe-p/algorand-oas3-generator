@@ -24,6 +24,9 @@ type field struct {
 	typ  string // the Rust type, without Option
 	// optional is true when the field is an Option.
 	optional bool
+	// emptyDefault is true for an array or map of a REST model that may be absent, which is
+	// empty when absent and omitted when empty, rather than an Option.
+	emptyDefault bool
 	// embedded is true for a member built from an allOf $ref, whose fields are encoded in the
 	// struct's own map, as Go encodes an embedded struct. key is empty.
 	embedded bool
@@ -117,6 +120,8 @@ type taggedDecl struct {
 	// standalone is true when the union is the schema itself, without a name, rather than a
 	// field of the schema's struct; it then implements Wire.
 	standalone bool
+	// tagCopy is true when the tag's type is Copy, an integer enum.
+	tagCopy bool
 }
 
 // taggedVariant is a case of a taggedDecl.
@@ -128,6 +133,8 @@ type taggedVariant struct {
 	member int
 	// unused indexes the members that the case does not use, apart from the tag.
 	unused []int
+	// zeroTag is true when the case's tag is the tag's zero value, "" or 0.
+	zeroTag bool
 }
 
 // hasEmbedded reports whether one of d's members is an allOf part.
@@ -513,7 +520,7 @@ func (b *builder) resolve(s *spec.Obj, st site) (string, error) {
 			if err := b.schemaModel(name, target); err != nil {
 				return "", err
 			}
-			return name, nil
+			return typeName(name), nil
 		case target.Has("enum") && target.Str("type") == "integer":
 			return b.intEnum(name, target, b.protocol[name])
 		case target.Has("enum"):
@@ -664,11 +671,12 @@ func integerType(s *spec.Obj) (string, error) {
 // schemaModel declares the struct of a component schema.
 func (b *builder) schemaModel(name string, s *spec.Obj) error {
 	source := "schema " + name
-	if b.sources[name] == source {
+	rustName := typeName(name)
+	if b.sources[rustName] == source {
 		return nil
 	}
 	if s.Has("x-algorand-tagged") && !s.Obj("x-algorand-tagged").Has("name") {
-		d := &taggedDecl{name: name}
+		d := &taggedDecl{name: rustName}
 		if _, err := b.addDecl(d, source, b.protocol[name]); err != nil {
 			return err
 		}
@@ -678,11 +686,11 @@ func (b *builder) schemaModel(name string, s *spec.Obj) error {
 		return nil
 	}
 	// Reserve the name before building, so that a recursive reference finds it.
-	d := &structDecl{name: name}
+	d := &structDecl{name: rustName}
 	if _, err := b.addDecl(d, source, b.protocol[name]); err != nil {
 		return err
 	}
-	built, err := b.structDecl(name, s, s.Str("description"), b.canonical[name], b.protocol[name], name)
+	built, err := b.structDecl(rustName, s, s.Str("description"), b.canonical[name], b.protocol[name], name)
 	if err != nil {
 		return fmt.Errorf("schema %s: %w", name, err)
 	}
@@ -901,6 +909,9 @@ func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical, pr
 			f.optional = nullable && schemaRef(p) != ""
 		} else {
 			f.optional = nullable || !isRequired
+			if f.optional && (strings.HasPrefix(typ, "Vec<") || strings.HasPrefix(typ, "BTreeMap<")) {
+				f.optional, f.emptyDefault = false, true
+			}
 		}
 		d.fields = append(d.fields, f)
 	}
@@ -1079,7 +1090,11 @@ func (b *builder) taggedProperty(d *taggedDecl, owner *structDecl, p *spec.Obj, 
 	if err != nil {
 		return fmt.Errorf("property %s: %w", key, err)
 	}
-	return d.addMember(field{key: key, name: ident(snake(goName)), doc: propertyDoc(p, b.root), typ: typ}, "property "+key)
+	name := ident(snake(goName))
+	if r, ok := memberRenames[owner.name+"."+key]; ok {
+		name = r
+	}
+	return d.addMember(field{key: key, name: name, doc: propertyDoc(p, b.root), typ: typ}, "property "+key)
 }
 
 // addMember adds a member to d, whose name must be unique among its members.
@@ -1136,6 +1151,7 @@ func (b *builder) taggedVariants(d *taggedDecl, ext, props *spec.Obj) error {
 		return fmt.Errorf("tag %s does not reference an enum schema", tagKey)
 	}
 	values, varnames, descriptions := enum.Arr("enum"), enum.Arr("x-enum-varnames"), enum.Arr("x-enum-descriptions")
+	d.tagCopy = enum.Str("type") == "integer"
 
 	used := map[int]bool{i: true}
 	variantNames := map[string]bool{unknownVariant: true}
@@ -1164,7 +1180,7 @@ func (b *builder) taggedVariants(d *taggedDecl, ext, props *spec.Obj) error {
 		if pos < len(varnames) {
 			named = fmt.Sprint(varnames[pos])
 		}
-		tv := taggedVariant{name: enumVariantName(named), tagVariant: enumVariantName(named), member: -1}
+		tv := taggedVariant{name: enumVariantName(named), tagVariant: enumVariantName(named), member: -1, zeroTag: value == "" || value == "0"}
 		if !validIdent(tv.name) || variantNames[tv.name] {
 			return fmt.Errorf("variant %s would be named %s, which is not an identifier or is taken", value, tv.name)
 		}
@@ -1640,8 +1656,7 @@ func (b *builder) result(o *operation, resp *spec.Obj, respName, pascal string, 
 
 // reservedNames are the types that generated code refers to, the runtime's types, and the
 // standard prelude's common names; a declaration with one of these names would shadow it or
-// make a glob import ambiguous. Box is left out: algod has a Box schema, and the generated code
-// refers to std's Box by its full path.
+// make a glob import ambiguous.
 var reservedNames = map[string]bool{
 	// The standard library.
 	"Option": true, "Result": true, "Some": true, "None": true, "Ok": true, "Err": true,
@@ -1649,7 +1664,7 @@ var reservedNames = map[string]bool{
 	"PartialEq": true, "Eq": true, "PartialOrd": true, "Ord": true, "Hash": true, "Send": true,
 	"Sync": true, "Sized": true, "Into": true, "From": true, "ToString": true, "ToOwned": true,
 	"AsRef": true, "Iterator": true, "Drop": true, "Fn": true, "FnMut": true, "FnOnce": true,
-	"BTreeMap": true, "Arc": true, "Cow": true, "Self": true,
+	"BTreeMap": true, "Arc": true, "Cow": true, "Self": true, "Box": true,
 	// Too vague for a crate's top level; an inline enum of a "type" property takes its
 	// fallback name, the owner's name followed by "Type".
 	"Type": true,
@@ -1661,7 +1676,8 @@ var reservedNames = map[string]bool{
 	// algorand-http's runtime.
 	"HttpRequest": true, "HttpResponse": true, "HttpTransport": true, "BoxFuture": true,
 	"TransportError": true, "Error": true, "ApiError": true, "ApiRequest": true,
-	"QueryItems": true, "ReqwestTransport": true,
+	"QueryItems": true, "ReqwestTransport": true, "Method": true, "ParseError": true,
+	"UnknownValue": true,
 }
 
 // validTypeName reports whether a declaration can have the given name: it must be an identifier

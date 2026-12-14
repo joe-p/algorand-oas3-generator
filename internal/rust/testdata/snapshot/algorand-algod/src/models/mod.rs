@@ -15,6 +15,7 @@ mod account_state_delta;
 mod account_status;
 mod account_totals;
 mod algo_count;
+mod app_box;
 mod app_call_logs;
 mod app_local_state_delta;
 mod app_params_delta;
@@ -41,7 +42,6 @@ mod block_hash_response;
 mod block_logs_response;
 mod block_response;
 mod block_txids_response;
-mod r#box;
 mod box_descriptor;
 mod box_reference;
 mod boxes_include;
@@ -109,6 +109,7 @@ pub use account_state_delta::AccountStateDelta;
 pub use account_status::AccountStatus;
 pub use account_totals::AccountTotals;
 pub use algo_count::AlgoCount;
+pub use app_box::AppBox;
 pub use app_call_logs::AppCallLogs;
 pub use app_local_state_delta::AppLocalStateDelta;
 pub use app_params_delta::AppParamsDelta;
@@ -135,7 +136,6 @@ pub use block_hash_response::BlockHashResponse;
 pub use block_logs_response::BlockLogsResponse;
 pub use block_response::BlockResponse;
 pub use block_txids_response::BlockTxidsResponse;
-pub use r#box::Box;
 pub use box_descriptor::BoxDescriptor;
 pub use box_reference::BoxReference;
 pub use boxes_include::BoxesInclude;
@@ -187,3 +187,63 @@ pub use transaction_group_ledger_state_deltas_for_round_response::TransactionGro
 pub use transaction_parameters_response::TransactionParametersResponse;
 pub use transaction_proof::TransactionProof;
 pub use version::Version;
+
+// The protocol models that these models use.
+pub use algorand_protocol::{
+    ApplicationCallTxnFields,
+    ApplyData,
+    AssetConfigTxnFields,
+    AssetFreezeTxnFields,
+    AssetTransferTxnFields,
+    Block,
+    BlockCertificate,
+    BlockHeader,
+    BoxRef,
+    Delegation,
+    DeltaAction,
+    EquivocationVoteAuthenticator,
+    Falcon1024Verifier,
+    HashFactory,
+    HeartbeatProof,
+    HeartbeatTxnFields,
+    HoldingRef,
+    KeyregTxnFields,
+    LocalsRef,
+    LogicSigDelegationType,
+    LogicSignature,
+    MerkleArrayProof,
+    MerkleSignature,
+    MerkleSignatureVerifier,
+    MultisigSignature,
+    MultisigSubsig,
+    OnCompletion,
+    OneTimeSignature,
+    PaymentTxnFields,
+    ProposalValue,
+    RawAssetParams,
+    RawStateProof,
+    RawStateProofMessage,
+    RawStateSchema,
+    Resource,
+    ResourceRef,
+    ResourceRefType,
+    SaltedKeySignature,
+    SigSlotCommit,
+    SigType,
+    Signature,
+    SignedTransaction,
+    SignedTransactionInBlock,
+    SignedTransactionWithApplyData,
+    StateProofParticipant,
+    StateProofReveal,
+    StateProofTrackingData,
+    StateProofTxnFields,
+    Transaction,
+    TransactionFields,
+    TransactionHeader,
+    TransactionType,
+    TxnEvalDelta,
+    UnauthenticatedCredential,
+    ValueDelta,
+    VoteAuthenticator,
+};

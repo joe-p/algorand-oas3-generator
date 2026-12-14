@@ -5,8 +5,10 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
-// algorand_algod re-exports the protocol and HTTP crates. Its glob import brings algod's Box
-// model, which shadows std's Box, so std's is written out in full.
+// algorand_algod re-exports the protocol and HTTP crates, and the items of theirs that its API
+// uses; the rest of the runtime is under the crates' own paths.
+use algorand_algod::algorand_http::path_component;
+use algorand_algod::algorand_protocol::runtime::{base64_decode, base64_encode, sha512_256, WireContext};
 use algorand_algod::*;
 
 /// Runs a future that the stub transport completes without waiting.
@@ -195,7 +197,7 @@ mod canonical_models {
         // A second signature makes the transaction invalid, so it fails to decode.
         entries.push((WireValue::String("sig".into()), WireValue::Bytes(vec![9; 64])));
         let err = SignedTransaction::decode(&WireValue::Map(entries).to_msgpack(), WireFormat::Msgpack).unwrap_err();
-        assert_eq!(err.path, vec!["SignedTransaction".to_owned(), "msig".to_owned()]);
+        assert_eq!(err.path(), ["SignedTransaction".to_owned(), "msig".to_owned()]);
 
         // A signature field holding its zero value is no signature, as Algorand's canonical
         // encoding omits zero values. A state proof transaction has none.
@@ -229,7 +231,7 @@ mod canonical_models {
         assert_eq!(entries[1], WireValue::Map(vec![(WireValue::String("s".into()), WireValue::integer(7))]));
 
         let err = ResourceRef::decode(br#"{"p":1,"s":2}"#, WireFormat::Json).unwrap_err();
-        assert_eq!(err.path, vec!["ResourceRef".to_owned(), "p".to_owned()]);
+        assert_eq!(err.path(), ["ResourceRef".to_owned(), "p".to_owned()]);
     }
 
     #[test]
@@ -251,7 +253,7 @@ mod canonical_models {
         assert_eq!(keys, vec![WireValue::String("l".into()), WireValue::String("lmsig".into())]);
 
         let err = LogicSignature::decode(br#"{"l":"AQ==","sig":"CQ==","pqsig":{"slt":1}}"#, WireFormat::Json).unwrap_err();
-        assert_eq!(err.path, vec!["LogicSignature".to_owned(), "pqsig".to_owned()]);
+        assert_eq!(err.path(), ["LogicSignature".to_owned(), "pqsig".to_owned()]);
     }
 
     #[test]
@@ -271,20 +273,25 @@ mod canonical_models {
         assert_eq!(ValueDelta::Delete.delta_action(), DeltaAction::Delete);
 
         // Enums are Rust enums: a listed value is its variant, and any other is Unknown.
-        assert_eq!(TransactionType::new("pay"), TransactionType::Payment);
-        assert_eq!(TransactionType::from("future"), TransactionType::Unknown("future".into()));
+        assert_eq!("pay".parse::<TransactionType>(), Ok(TransactionType::Payment));
+        assert_eq!(TransactionType::from(String::from("pay")), TransactionType::Payment);
+        let future = TransactionType::from("future");
+        assert!(matches!(&future, TransactionType::Unknown(v) if v.get() == "future"));
+        assert_eq!(future.as_str(), "future");
         assert_eq!(TransactionType::Payment.as_str(), "pay");
         assert_eq!(TransactionType::default().as_str(), "");
-        assert_eq!(OnCompletion::new(5), OnCompletion::DeleteApplication);
+        assert_eq!(OnCompletion::from(5), OnCompletion::DeleteApplication);
+        assert_eq!(u64::from(OnCompletion::DeleteApplication), 5);
         assert_eq!((OnCompletion::OptIn.value(), OnCompletion::default()), (1, OnCompletion::NoOp));
-        assert_eq!(DeltaAction::default(), DeltaAction::Unknown(0));
+        assert_eq!(DeltaAction::default(), DeltaAction::from(0));
+        assert!(matches!(DeltaAction::default(), DeltaAction::Unknown(v) if *v == 0));
 
         // An action not listed here keeps its other entries as they are, including unknown ones.
         let future = ValueDelta::decode(br#"{"at":9,"bs":"x","new":[1]}"#, WireFormat::Json).unwrap();
         let ValueDelta::Unknown { action, raw } = &future else {
             panic!("not Unknown: {:?}", future);
         };
-        assert_eq!(*action, DeltaAction::Unknown(9));
+        assert_eq!(*action, DeltaAction::from(9));
         assert_eq!(raw.get("bs"), Some(&WireValue::String("x".into())));
         assert_eq!(future.encode(WireFormat::Json), br#"{"at":9,"bs":"x","new":[1]}"#.to_vec());
         assert!(ValueDelta::default().is_wire_zero());
@@ -292,7 +299,7 @@ mod canonical_models {
 
         // A listed action with a field it does not use is invalid.
         let err = ValueDelta::decode(br#"{"at":3,"ui":1}"#, WireFormat::Json).unwrap_err();
-        assert_eq!(err.path, vec!["ValueDelta".to_owned(), "ui".to_owned()]);
+        assert_eq!(err.path(), ["ValueDelta".to_owned(), "ui".to_owned()]);
     }
 
     #[test]
@@ -328,10 +335,10 @@ mod canonical_models {
 
         // A node rejects a transaction with fields of another type, so it fails to decode.
         let err = Transaction::decode(br#"{"type":"pay","amt":1,"votefst":5}"#, WireFormat::Json).unwrap_err();
-        assert_eq!(err.path, vec!["Transaction".to_owned()]);
-        assert!(err.message.contains("KeyregTxnFields"), "{}", err.message);
+        assert_eq!(err.path(), ["Transaction".to_owned()]);
+        assert!(err.message().contains("KeyregTxnFields"), "{}", err.message());
         let err = Transaction::decode(br#"{"type":"pay","hb":{"sd":"AQ=="}}"#, WireFormat::Json).unwrap_err();
-        assert_eq!(err.path, vec!["Transaction".to_owned(), "hb".to_owned()]);
+        assert_eq!(err.path(), ["Transaction".to_owned(), "hb".to_owned()]);
 
         // A type not listed keeps the entries outside the header as they are, including fields
         // that a later type adds, so that it encodes to the same bytes.
@@ -346,10 +353,10 @@ mod canonical_models {
         let decoded = Transaction::decode(&future, WireFormat::Msgpack).unwrap();
         assert_eq!(decoded.header.fee, 1000);
         assert_eq!(decoded.header.sender, address(1));
-        let TransactionFields::Unknown { r#type, raw } = &decoded.fields else {
+        let TransactionFields::Unknown { txn_type, raw } = &decoded.fields else {
             panic!("not Unknown: {:?}", decoded.fields);
         };
-        assert_eq!(r#type.as_str(), "future");
+        assert_eq!(txn_type.as_str(), "future");
         assert_eq!(raw, &WireValue::Map(vec![(s("amt"), WireValue::Uint(1)), (s("newfld"), WireValue::Bytes(vec![7; 3]))]));
         assert_eq!(decoded.encode(WireFormat::Msgpack), future);
         assert!(Transaction::default().is_wire_zero());
@@ -461,7 +468,7 @@ mod canonical_vectors {
         assert_eq!(Sha512_256Digest::decode(&id.encode(WireFormat::Msgpack), WireFormat::Msgpack).unwrap(), id);
         assert_eq!(WireValue::from_json(&id.encode(WireFormat::Json)).unwrap(), WireValue::String(base64_encode(&id.0)));
         assert!("XHZAISYS3IU6RDD65NYCUELPTXSUPODPAGAC7G3W22AD23WONZL".parse::<Sha512_256Digest>().is_err());
-        assert!(Sha512_256Digest::from_bytes(&[0; 31]).is_err());
+        assert!(Sha512_256Digest::try_from(&[0u8; 31][..]).is_err());
         // A transaction without a group omits it, and decodes it as zero.
         let decoded = Transaction::decode(&payment().encode(WireFormat::Msgpack), WireFormat::Msgpack).unwrap();
         assert_eq!(decoded.header.group, Sha512_256Digest::ZERO);
@@ -479,7 +486,7 @@ mod canonical_vectors {
     #[test]
     fn grouped_transaction_encoding() {
         // With the group ID that go-algorand assigned to the two, which encodes as "grp".
-        let group = Sha512_256Digest::from_bytes(&base64_decode("AGq2N6pWeHvs+e+xD34eNIl2j84//1c8LYbSSb/4TvM=").unwrap()).unwrap();
+        let group = Sha512_256Digest::try_from(&base64_decode("AGq2N6pWeHvs+e+xD34eNIl2j84//1c8LYbSSb/4TvM=").unwrap()[..]).unwrap();
         let mut grouped = [payment(), app_call()];
         for txn in &mut grouped {
             txn.header.group = group;
@@ -542,7 +549,8 @@ fn on_completion() {
     let TransactionFields::ApplicationCall(future) = future.fields else {
         panic!("not an application call");
     };
-    assert_eq!(future.on_completion, OnCompletion::Unknown(9));
+    assert_eq!(future.on_completion, OnCompletion::from(9));
+    assert_eq!(future.on_completion.value(), 9);
     assert_eq!(future.on_completion.to_string(), "9");
     assert_eq!(OnCompletion::DeleteApplication.to_string(), "DeleteApplication");
 }
@@ -559,7 +567,7 @@ fn rest_model_required_and_optional_fields() {
     assert_eq!(Account::decode(&account.encode(WireFormat::Json), WireFormat::Json).unwrap(), account);
 
     let error = Account::decode(br#"{"address": "x"}"#, WireFormat::Json).unwrap_err();
-    assert_eq!(error.path.first().map(String::as_str), Some("Account"));
+    assert_eq!(error.path().first().map(String::as_str), Some("Account"));
 }
 
 /// A transport that records requests and returns a fixed response.
@@ -647,7 +655,7 @@ mod clients {
         let response = block_on(client.raw_transaction(vec![1, 2, 3], Default::default())).unwrap();
         assert_eq!(response.tx_id, "abc");
         let request = transport.last();
-        assert_eq!(request.method, "POST");
+        assert_eq!(request.method, Method::Post);
         assert_eq!(request.body, Some(vec![1, 2, 3]));
         assert_eq!(request.headers, query(&[("Content-Type", "application/x-binary")]));
     }

@@ -154,16 +154,30 @@ func generateFiles(apis []*api) (map[string]string, error) {
 				return nil, fmt.Errorf("two APIs declare %s::%s", ProtocolLib, n)
 			}
 			protocol[n] = d
-			files[ProtocolCrate+"/src/models/"+bareIdent(ident(snake(n)))+".rs"] = modelFile(d, "crate::runtime::*")
 		}
+	}
+	protocolEq := eqTypes(protocol)
+	for n, d := range protocol {
+		files[ProtocolCrate+"/src/models/"+bareIdent(ident(snake(n)))+".rs"] = modelFile(d, "crate::runtime::*", protocol, protocolEq)
+	}
+	for _, a := range apis {
+		// An API's models refer to its own declarations and to the protocol models.
+		all := map[string]decl{}
+		for n, d := range protocol {
+			all[n] = d
+		}
+		for n, d := range a.decls {
+			all[n] = d
+		}
+		eq := eqTypes(all)
 		dir := apiCrate(a.name) + "/src/"
 		files[dir+"client.rs"] = clientFile(a)
 		for n, d := range a.decls {
-			files[dir+"models/"+bareIdent(ident(snake(n)))+".rs"] = modelFile(d, protocolImport(a))
+			files[dir+"models/"+bareIdent(ident(snake(n)))+".rs"] = modelFile(d, protocolImport(a), a.decls, eq)
 		}
-		files[dir+"models/mod.rs"] = modelsModule(a.decls)
+		files[dir+"models/mod.rs"] = modelsModule(a.decls, a.protocol)
 	}
-	files[ProtocolCrate+"/src/models/mod.rs"] = modelsModule(protocol)
+	files[ProtocolCrate+"/src/models/mod.rs"] = modelsModule(protocol, nil)
 	return files, nil
 }
 
@@ -207,10 +221,15 @@ func scaffoldFiles(apis []*api) map[string]string {
 			"A client for the Algorand "+a.name+" REST API",
 			dep(ProtocolCrate)+dep(HTTPCrate),
 			"# Adds "+a.client+"::new, which sends requests with reqwest.\nreqwest = [\""+HTTPCrate+"/reqwest\"]\n")
-		files[crate+"/src/lib.rs"] = fmt.Sprintf("//! A client for the %s REST API, %s, and its models.\n\n", a.name, a.client) +
+		files[crate+"/src/lib.rs"] = fmt.Sprintf("//! A client for the %s REST API, %s, and its models.\n", a.name, a.client) +
+			"//!\n//! The rest of the runtime is in the re-exported " + HTTPLib + " and " + ProtocolLib + " crates.\n\n" +
 			"mod client;\nmod models;\n\n" +
 			"pub use " + HTTPLib + ";\npub use " + ProtocolLib + ";\n\n" +
-			"pub use " + HTTPLib + "::*;\npub use " + protocolImport(a) + ";\n" +
+			"pub use " + HTTPLib + "::{ApiError, BoxFuture, Error, HttpRequest, HttpResponse, HttpTransport, Method, TransportError};\n" +
+			"#[cfg(feature = \"reqwest\")]\npub use " + HTTPLib + "::ReqwestTransport;\n" +
+			"pub use " + ProtocolLib + "::runtime::{\n" +
+			"    Address, BlockHash, ByteString, Bytes, ParseError, Sha512_256Digest, TransactionId, UnknownValue, Wire,\n" +
+			"    WireError, WireFormat, WireValue,\n};\n\n" +
 			"pub use client::*;\npub use models::*;\n"
 	}
 	return files

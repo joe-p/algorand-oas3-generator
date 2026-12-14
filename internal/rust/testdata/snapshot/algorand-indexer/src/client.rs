@@ -39,15 +39,15 @@ impl IndexerClient {
     /// Arguments:
     /// - `account_id`: account string
     /// - `params`: the optional parameters; `Default::default()` for none.
-    pub async fn lookup_account_app_local_states(&self, account_id: String, params: LookupAccountAppLocalStatesParams) -> Result<ApplicationLocalStatesResponse, Error> {
+    pub async fn lookup_account_app_local_states(&self, account_id: &str, params: LookupAccountAppLocalStatesParams) -> Result<ApplicationLocalStatesResponse, Error> {
         let mut query = QueryItems::new();
         query.add_optional("application-id", &params.application_id);
         query.add_optional("include-all", &params.include_all);
         query.add_optional("limit", &params.limit);
         query.add_optional("next", &params.next);
-        let path = format!("/v2/accounts/{}/apps-local-state", path_component(&account_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let path = format!("/v2/accounts/{}/apps-local-state", path_component(account_id));
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Lookup an account's asset holdings, optionally for a specific ID.
@@ -55,15 +55,15 @@ impl IndexerClient {
     /// Arguments:
     /// - `account_id`: account string
     /// - `params`: the optional parameters; `Default::default()` for none.
-    pub async fn lookup_account_assets(&self, account_id: String, params: LookupAccountAssetsParams) -> Result<AssetHoldingsResponse, Error> {
+    pub async fn lookup_account_assets(&self, account_id: &str, params: LookupAccountAssetsParams) -> Result<AssetHoldingsResponse, Error> {
         let mut query = QueryItems::new();
         query.add_optional("asset-id", &params.asset_id);
         query.add_optional("include-all", &params.include_all);
         query.add_optional("limit", &params.limit);
         query.add_optional("next", &params.next);
-        let path = format!("/v2/accounts/{}/assets", path_component(&account_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let path = format!("/v2/accounts/{}/assets", path_component(account_id));
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Lookup account information.
@@ -71,14 +71,14 @@ impl IndexerClient {
     /// Arguments:
     /// - `account_id`: account string
     /// - `params`: the optional parameters; `Default::default()` for none.
-    pub async fn lookup_account_by_id(&self, account_id: String, params: LookupAccountByIDParams) -> Result<AccountResponse, Error> {
+    pub async fn lookup_account_by_id(&self, account_id: &str, params: LookupAccountByIDParams) -> Result<AccountResponse, Error> {
         let mut query = QueryItems::new();
         query.add_optional("exclude", &params.exclude);
         query.add_optional("include-all", &params.include_all);
         query.add_optional("round", &params.round);
-        let path = format!("/v2/accounts/{}", path_component(&account_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let path = format!("/v2/accounts/{}", path_component(account_id));
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Lookup an account's created application parameters, optionally for a specific ID.
@@ -86,15 +86,15 @@ impl IndexerClient {
     /// Arguments:
     /// - `account_id`: account string
     /// - `params`: the optional parameters; `Default::default()` for none.
-    pub async fn lookup_account_created_applications(&self, account_id: String, params: LookupAccountCreatedApplicationsParams) -> Result<ApplicationsResponse, Error> {
+    pub async fn lookup_account_created_applications(&self, account_id: &str, params: LookupAccountCreatedApplicationsParams) -> Result<ApplicationsResponse, Error> {
         let mut query = QueryItems::new();
         query.add_optional("application-id", &params.application_id);
         query.add_optional("include-all", &params.include_all);
         query.add_optional("limit", &params.limit);
         query.add_optional("next", &params.next);
-        let path = format!("/v2/accounts/{}/created-applications", path_component(&account_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let path = format!("/v2/accounts/{}/created-applications", path_component(account_id));
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Lookup an account's created asset parameters, optionally for a specific ID.
@@ -102,15 +102,15 @@ impl IndexerClient {
     /// Arguments:
     /// - `account_id`: account string
     /// - `params`: the optional parameters; `Default::default()` for none.
-    pub async fn lookup_account_created_assets(&self, account_id: String, params: LookupAccountCreatedAssetsParams) -> Result<AssetsResponse, Error> {
+    pub async fn lookup_account_created_assets(&self, account_id: &str, params: LookupAccountCreatedAssetsParams) -> Result<AssetsResponse, Error> {
         let mut query = QueryItems::new();
         query.add_optional("asset-id", &params.asset_id);
         query.add_optional("include-all", &params.include_all);
         query.add_optional("limit", &params.limit);
         query.add_optional("next", &params.next);
-        let path = format!("/v2/accounts/{}/created-assets", path_component(&account_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let path = format!("/v2/accounts/{}/created-assets", path_component(account_id));
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Lookup account transactions. Transactions are returned newest to oldest.
@@ -118,7 +118,7 @@ impl IndexerClient {
     /// Arguments:
     /// - `account_id`: account string
     /// - `params`: the optional parameters; `Default::default()` for none.
-    pub async fn lookup_account_transactions(&self, account_id: String, params: LookupAccountTransactionsParams) -> Result<TransactionsResponse, Error> {
+    pub async fn lookup_account_transactions(&self, account_id: &str, params: LookupAccountTransactionsParams) -> Result<TransactionsResponse, Error> {
         let mut query = QueryItems::new();
         query.add_optional("after-time", &params.after_time);
         query.add_optional("asset-id", &params.asset_id);
@@ -135,21 +135,21 @@ impl IndexerClient {
         query.add_optional("sig-type", &params.sig_type);
         query.add_optional("tx-type", &params.tx_type);
         query.add_optional("txid", &params.txid);
-        let path = format!("/v2/accounts/{}/transactions", path_component(&account_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let path = format!("/v2/accounts/{}/transactions", path_component(account_id));
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Given an application ID and box name, returns base64 encoded box name and value. Box names must be in the goal app call arg form 'encoding:value'. For ints, use the form 'int:1234'. For raw bytes, encode base 64 and use 'b64' prefix as in 'b64:A=='. For printable strings, use the form 'str:hello'. For addresses, use the form 'addr:XYZ...'.
     ///
     /// Arguments:
     /// - `name`: A box name in goal-arg form 'encoding:value'. For ints, use the form 'int:1234'. For raw bytes, use the form 'b64:A=='. For printable strings, use the form 'str:hello'. For addresses, use the form 'addr:XYZ...'.
-    pub async fn lookup_application_box_by_id_and_name(&self, application_id: u64, name: String) -> Result<Box, Error> {
+    pub async fn lookup_application_box_by_id_and_name(&self, application_id: u64, name: &str) -> Result<AppBox, Error> {
         let mut query = QueryItems::new();
-        query.add("name", &name);
+        query.add("name", name);
         let path = format!("/v2/applications/{}/box", path_component(&application_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Lookup application.
@@ -160,8 +160,8 @@ impl IndexerClient {
         let mut query = QueryItems::new();
         query.add_optional("include-all", &params.include_all);
         let path = format!("/v2/applications/{}", path_component(&application_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Lookup application logs.
@@ -177,8 +177,8 @@ impl IndexerClient {
         query.add_optional("sender-address", &params.sender_address);
         query.add_optional("txid", &params.txid);
         let path = format!("/v2/applications/{}/logs", path_component(&application_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Lookup the list of accounts who hold this asset
@@ -193,8 +193,8 @@ impl IndexerClient {
         query.add_optional("limit", &params.limit);
         query.add_optional("next", &params.next);
         let path = format!("/v2/assets/{}/balances", path_component(&asset_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Lookup asset information.
@@ -205,8 +205,8 @@ impl IndexerClient {
         let mut query = QueryItems::new();
         query.add_optional("include-all", &params.include_all);
         let path = format!("/v2/assets/{}", path_component(&asset_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Lookup transactions for an asset. Transactions are returned oldest to newest.
@@ -233,8 +233,8 @@ impl IndexerClient {
         query.add_optional("tx-type", &params.tx_type);
         query.add_optional("txid", &params.txid);
         let path = format!("/v2/assets/{}/transactions", path_component(&asset_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Lookup block.
@@ -246,24 +246,24 @@ impl IndexerClient {
         let mut query = QueryItems::new();
         query.add_optional("header-only", &params.header_only);
         let path = format!("/v2/blocks/{}", path_component(&round_number));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Lookup a single transaction.
     pub async fn lookup_transaction(&self, txid: Sha512_256Digest) -> Result<TransactionResponse, Error> {
         let query = QueryItems::new();
         let path = format!("/v2/transactions/{}", path_component(&txid));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Returns 200 if healthy.
     pub async fn make_health_check(&self) -> Result<HealthCheck, Error> {
         let query = QueryItems::new();
         let path = "/health".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Search for accounts.
@@ -284,8 +284,8 @@ impl IndexerClient {
         query.add_optional("online-only", &params.online_only);
         query.add_optional("round", &params.round);
         let path = "/v2/accounts".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Given an application ID, returns the box names of that application sorted lexicographically.
@@ -298,8 +298,8 @@ impl IndexerClient {
         query.add_optional("limit", &params.limit);
         query.add_optional("next", &params.next);
         let path = format!("/v2/applications/{}/boxes", path_component(&application_id));
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Search for applications
@@ -314,8 +314,8 @@ impl IndexerClient {
         query.add_optional("limit", &params.limit);
         query.add_optional("next", &params.next);
         let path = "/v2/applications".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Search for assets.
@@ -332,8 +332,8 @@ impl IndexerClient {
         query.add_optional("next", &params.next);
         query.add_optional("unit", &params.unit);
         let path = "/v2/assets".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Search for block headers. Block headers are returned in ascending round order. Transactions are not included in the output.
@@ -352,8 +352,8 @@ impl IndexerClient {
         query.add_optional("next", &params.next);
         query.add_optional("proposers", &params.proposers);
         let path = "/v2/block-headers".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 
     /// Search for transactions. Transactions are returned oldest to newest unless the address parameter is used, in which case results are returned newest to oldest.
@@ -383,13 +383,13 @@ impl IndexerClient {
         query.add_optional("tx-type", &params.tx_type);
         query.add_optional("txid", &params.txid);
         let path = "/v2/transactions".to_owned();
-        let body = ApiRequest::send(self.transport.as_ref(), "GET", path, query, None).await?;
-        ApiRequest::decode(&body, WireFormat::Json)
+        let body = send_request(self.transport.as_ref(), Method::Get, path, query, None).await?;
+        decode_response(&body, WireFormat::Json)
     }
 }
 
 /// The optional parameters of [`IndexerClient::lookup_account_app_local_states`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LookupAccountAppLocalStatesParams {
     /// Application ID
     pub application_id: Option<u64>,
@@ -402,7 +402,7 @@ pub struct LookupAccountAppLocalStatesParams {
 }
 
 /// The optional parameters of [`IndexerClient::lookup_account_assets`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LookupAccountAssetsParams {
     /// Asset ID
     pub asset_id: Option<u64>,
@@ -415,7 +415,7 @@ pub struct LookupAccountAssetsParams {
 }
 
 /// The optional parameters of [`IndexerClient::lookup_account_by_id`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LookupAccountByIDParams {
     /// Exclude additional items such as asset holdings, application local data stored for this account, asset parameters created by this account, and application parameters created by this account.
     pub exclude: Option<Vec<Exclude>>,
@@ -426,7 +426,7 @@ pub struct LookupAccountByIDParams {
 }
 
 /// The optional parameters of [`IndexerClient::lookup_account_created_applications`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LookupAccountCreatedApplicationsParams {
     /// Application ID
     pub application_id: Option<u64>,
@@ -439,7 +439,7 @@ pub struct LookupAccountCreatedApplicationsParams {
 }
 
 /// The optional parameters of [`IndexerClient::lookup_account_created_assets`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LookupAccountCreatedAssetsParams {
     /// Asset ID
     pub asset_id: Option<u64>,
@@ -452,7 +452,7 @@ pub struct LookupAccountCreatedAssetsParams {
 }
 
 /// The optional parameters of [`IndexerClient::lookup_account_transactions`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LookupAccountTransactionsParams {
     /// Include results after the given time. Must be an RFC 3339 formatted string.
     pub after_time: Option<String>,
@@ -490,14 +490,14 @@ pub struct LookupAccountTransactionsParams {
 }
 
 /// The optional parameters of [`IndexerClient::lookup_application_by_id`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LookupApplicationByIDParams {
     /// Include all items including closed accounts, deleted applications, destroyed assets, opted-out asset holdings, and closed-out application localstates.
     pub include_all: Option<bool>,
 }
 
 /// The optional parameters of [`IndexerClient::lookup_application_logs_by_id`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LookupApplicationLogsByIDParams {
     /// Maximum number of results to return. There could be additional pages even if the limit is not reached.
     pub limit: Option<u64>,
@@ -514,7 +514,7 @@ pub struct LookupApplicationLogsByIDParams {
 }
 
 /// The optional parameters of [`IndexerClient::lookup_asset_balances`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LookupAssetBalancesParams {
     /// Results should have an amount greater than this value. MicroAlgos are the default currency unless an asset-id is provided, in which case the asset will be used.
     pub currency_greater_than: Option<u64>,
@@ -529,14 +529,14 @@ pub struct LookupAssetBalancesParams {
 }
 
 /// The optional parameters of [`IndexerClient::lookup_asset_by_id`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LookupAssetByIDParams {
     /// Include all items including closed accounts, deleted applications, destroyed assets, opted-out asset holdings, and closed-out application localstates.
     pub include_all: Option<bool>,
 }
 
 /// The optional parameters of [`IndexerClient::lookup_asset_transactions`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LookupAssetTransactionsParams {
     /// Only include transactions with this address in one of the transaction fields.
     pub address: Option<Address>,
@@ -578,14 +578,14 @@ pub struct LookupAssetTransactionsParams {
 }
 
 /// The optional parameters of [`IndexerClient::lookup_block`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LookupBlockParams {
     /// Header only flag. When this is set to true, returned block does not contain the transactions
     pub header_only: Option<bool>,
 }
 
 /// The optional parameters of [`IndexerClient::search_for_accounts`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SearchForAccountsParams {
     /// Application ID
     pub application_id: Option<u64>,
@@ -612,7 +612,7 @@ pub struct SearchForAccountsParams {
 }
 
 /// The optional parameters of [`IndexerClient::search_for_application_boxes`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SearchForApplicationBoxesParams {
     /// Include additional items in the response. Use `values` to include box values. Multiple values can be comma-separated.
     pub include: Option<Vec<Include>>,
@@ -623,7 +623,7 @@ pub struct SearchForApplicationBoxesParams {
 }
 
 /// The optional parameters of [`IndexerClient::search_for_applications`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SearchForApplicationsParams {
     /// Application ID
     pub application_id: Option<u64>,
@@ -638,7 +638,7 @@ pub struct SearchForApplicationsParams {
 }
 
 /// The optional parameters of [`IndexerClient::search_for_assets`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SearchForAssetsParams {
     /// Asset ID
     pub asset_id: Option<u64>,
@@ -657,7 +657,7 @@ pub struct SearchForAssetsParams {
 }
 
 /// The optional parameters of [`IndexerClient::search_for_block_headers`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SearchForBlockHeadersParams {
     /// Accounts marked as absent in the block header's participation updates. This parameter accepts a comma separated list of addresses.
     pub absent: Option<Vec<Address>>,
@@ -680,7 +680,7 @@ pub struct SearchForBlockHeadersParams {
 }
 
 /// The optional parameters of [`IndexerClient::search_for_transactions`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SearchForTransactionsParams {
     /// Only include transactions with this address in one of the transaction fields.
     pub address: Option<Address>,

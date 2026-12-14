@@ -24,7 +24,8 @@ pub enum WireValue {
     #[default]
     Null,
     Bool(bool),
-    /// A negative integer.
+    /// A signed integer. Decoding produces it only for negative values; a non-negative `Int`
+    /// equals, orders, and hashes as the `Uint` of the same value.
     Int(i64),
     /// A non-negative integer.
     Uint(u64),
@@ -104,7 +105,7 @@ impl WireValue {
             WireValue::Map(entries) => WireValue::Map(
                 entries
                     .iter()
-                    .filter(|(k, _)| key_name(k).map_or(true, |name| !keys.contains(&name.as_str())))
+                    .filter(|(k, _)| key_name(k).is_none_or(|name| !keys.contains(&name.as_str())))
                     .cloned()
                     .collect(),
             ),
@@ -143,8 +144,7 @@ impl WireValue {
         match self {
             WireValue::Null => 0,
             WireValue::Bool(_) => 1,
-            WireValue::Int(_) => 2,
-            WireValue::Uint(_) => 3,
+            WireValue::Int(_) | WireValue::Uint(_) => 2,
             WireValue::Float(_) => 4,
             WireValue::String(_) => 5,
             WireValue::BinaryString(_) => 6,
@@ -162,6 +162,8 @@ impl Ord for WireValue {
             (WireValue::Bool(a), WireValue::Bool(b)) => a.cmp(b),
             (WireValue::Int(a), WireValue::Int(b)) => a.cmp(b),
             (WireValue::Uint(a), WireValue::Uint(b)) => a.cmp(b),
+            (WireValue::Int(a), WireValue::Uint(b)) => u64::try_from(*a).map_or(Ordering::Less, |a| a.cmp(b)),
+            (WireValue::Uint(a), WireValue::Int(b)) => u64::try_from(*b).map_or(Ordering::Greater, |b| a.cmp(&b)),
             (WireValue::Float(a), WireValue::Float(b)) => a.total_cmp(b),
             (WireValue::String(a), WireValue::String(b)) => a.cmp(b),
             (WireValue::BinaryString(a), WireValue::BinaryString(b)) => a.cmp(b),
@@ -193,7 +195,11 @@ impl Hash for WireValue {
         match self {
             WireValue::Null => {}
             WireValue::Bool(b) => b.hash(state),
-            WireValue::Int(n) => n.hash(state),
+            // A non-negative Int hashes as the Uint it equals.
+            WireValue::Int(n) => match u64::try_from(*n) {
+                Ok(n) => n.hash(state),
+                Err(_) => n.hash(state),
+            },
             WireValue::Uint(n) => n.hash(state),
             WireValue::Float(d) => d.to_bits().hash(state),
             WireValue::String(s) => s.hash(state),
@@ -207,14 +213,23 @@ impl Hash for WireValue {
 /// An error decoding a `WireValue` or converting it to a model.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WireError {
-    pub message: String,
-    /// The path to the value that failed, such as `["Account", "amount"]`.
-    pub path: Vec<String>,
+    message: String,
+    path: Vec<String>,
 }
 
 impl WireError {
     pub fn new(message: impl Into<String>) -> Self {
         WireError { message: message.into(), path: Vec::new() }
+    }
+
+    /// What went wrong, without the path.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    /// The path to the value that failed, such as `["Account", "amount"]`.
+    pub fn path(&self) -> &[String] {
+        &self.path
     }
 
     /// The error with `component` added to the start of its path.
@@ -432,6 +447,44 @@ impl WireObjectBuilder {
     }
 }
 
+/// The value of an open enum's `Unknown` case: a value that the enum does not list. Only parsing
+/// and decoding make one, so an `Unknown` never holds a value that has a case of its own, and
+/// two values of an enum are equal exactly when their encodings are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UnknownValue<T>(T);
+
+impl<T> UnknownValue<T> {
+    /// Wraps a value that the enum does not list. Generated enums call it from their parsers;
+    /// calling it with a listed value makes an enum value that does not equal that value's case.
+    #[doc(hidden)]
+    pub fn new_unchecked(value: T) -> Self {
+        UnknownValue(value)
+    }
+
+    /// The value.
+    pub fn get(&self) -> &T {
+        &self.0
+    }
+
+    /// The value, taken out.
+    pub fn into_inner(self) -> T {
+        self.0
+    }
+}
+
+impl<T> std::ops::Deref for UnknownValue<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T: fmt::Display> fmt::Display for UnknownValue<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 /// A value that can be a query or path parameter.
 pub trait QueryValue {
     fn query_string(&self) -> String;
@@ -468,9 +521,15 @@ impl QueryValue for f64 {
 }
 
 /// Arrays are comma-separated.
-impl<T: QueryValue> QueryValue for Vec<T> {
+impl<T: QueryValue> QueryValue for [T] {
     fn query_string(&self) -> String {
         self.iter().map(QueryValue::query_string).collect::<Vec<_>>().join(",")
+    }
+}
+
+impl<T: QueryValue> QueryValue for Vec<T> {
+    fn query_string(&self) -> String {
+        self.as_slice().query_string()
     }
 }
 
@@ -617,15 +676,21 @@ impl Wire for f64 {
 pub struct Bytes(pub Vec<u8>);
 
 impl std::ops::Deref for Bytes {
-    type Target = Vec<u8>;
-    fn deref(&self) -> &Vec<u8> {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
         &self.0
     }
 }
 
 impl std::ops::DerefMut for Bytes {
-    fn deref_mut(&mut self) -> &mut Vec<u8> {
+    fn deref_mut(&mut self) -> &mut [u8] {
         &mut self.0
+    }
+}
+
+impl AsRef<[u8]> for Bytes {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
     }
 }
 

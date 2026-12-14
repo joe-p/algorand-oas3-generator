@@ -19,13 +19,96 @@ func protocolImport(a *api) string {
 	return ProtocolLib + "::runtime::*"
 }
 
+// identWordRE matches the identifiers in a Rust type or source.
+var identWordRE = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
+
+// commentOrStringRE matches the comments and string literals of generated Rust source.
+var commentOrStringRE = regexp.MustCompile(`//[^\n]*|"(?:[^"\\]|\\.)*"`)
+
+// eqTypes returns, for each declaration, whether it can derive Eq and Hash: whether none of the
+// types it holds, directly or through other declarations, is a float.
+func eqTypes(decls map[string]decl) map[string]bool {
+	eq := map[string]bool{}
+	var check func(name string) bool
+	check = func(name string) bool {
+		if v, ok := eq[name]; ok {
+			return v
+		}
+		// A recursive reference assumes the answer it is computing; a float anywhere else in
+		// the cycle still makes the whole answer false.
+		eq[name] = true
+		var types []string
+		switch d := decls[name].(type) {
+		case *structDecl:
+			for _, f := range d.fields {
+				types = append(types, f.typ)
+			}
+		case *unionDecl:
+			for _, c := range d.cases {
+				types = append(types, c.typ)
+			}
+		case *taggedDecl:
+			for _, m := range d.members {
+				types = append(types, m.typ)
+			}
+		}
+		ok := true
+		for _, t := range types {
+			for _, id := range identWordRE.FindAllString(t, -1) {
+				if id == "f64" || id == "f32" {
+					ok = false
+				} else if _, isDecl := decls[id]; isDecl && !check(id) {
+					ok = false
+				}
+			}
+		}
+		eq[name] = ok
+		return ok
+	}
+	for name := range decls {
+		check(name)
+	}
+	return eq
+}
+
+// derives returns the derive attribute of a struct or union, with Eq and Hash if eq.
+func derives(base string, eq bool) string {
+	if eq {
+		base += ", Eq, Hash"
+	}
+	return "#[derive(" + base + ")]\n"
+}
+
 // modelFile returns the source of the module file of a top-level declaration. runtime is the
 // path of the runtime's items, which also brings the protocol models into an API crate's models.
-func modelFile(d decl, runtime string) string {
+// siblings are the declarations of the same models module, which it imports only if it uses one,
+// and eq tells which declarations derive Eq and Hash.
+func modelFile(d decl, runtime string, siblings map[string]decl, eq map[string]bool) string {
+	var body strings.Builder
+	switch d := d.(type) {
+	case *structDecl:
+		writeStruct(&body, d, eq[d.name])
+	case *enumDecl:
+		writeEnum(&body, d)
+	case *intEnumDecl:
+		writeIntEnum(&body, d)
+	case *unionDecl:
+		writeUnion(&body, d, eq[d.name])
+	case *taggedDecl:
+		writeTagged(&body, d, eq[d.name])
+	}
+
 	var b strings.Builder
 	b.WriteString(header)
-	b.WriteString("\n#[allow(unused_imports)]\nuse super::*;\n")
-	fmt.Fprintf(&b, "#[allow(unused_imports)]\nuse %s;\n", runtime)
+	b.WriteString("\n")
+	code := commentOrStringRE.ReplaceAllString(body.String(), "")
+	for _, id := range identWordRE.FindAllString(code, -1) {
+		if _, ok := siblings[id]; ok && id != d.declName() {
+			b.WriteString("use super::*;\n")
+			break
+		}
+	}
+	fmt.Fprintf(&b, "use %s;\n", runtime)
 	var members []field
 	switch d := d.(type) {
 	case *structDecl:
@@ -40,24 +123,17 @@ func modelFile(d decl, runtime string) string {
 		}
 	}
 	b.WriteString("\n")
-	switch d := d.(type) {
-	case *structDecl:
-		writeStruct(&b, d)
-	case *enumDecl:
-		writeEnum(&b, d)
-	case *intEnumDecl:
-		writeIntEnum(&b, d)
-	case *unionDecl:
-		writeUnion(&b, d)
-	case *taggedDecl:
-		writeTagged(&b, d)
-	}
+	b.WriteString(body.String())
 	return b.String()
 }
 
 // modelsModule returns the models module's mod.rs, which declares a module per declaration and
 // re-exports its type.
-func modelsModule(decls map[string]decl) string {
+//
+// protocol, if not nil, are the protocol models that an API's models use; the module re-exports
+// them by name, so that the API's crate has them, and a name that both crates declare is an
+// error rather than an ambiguous glob import.
+func modelsModule(decls map[string]decl, protocol map[string]decl) string {
 	var b strings.Builder
 	b.WriteString(header)
 	b.WriteString("\n")
@@ -67,6 +143,14 @@ func modelsModule(decls map[string]decl) string {
 	b.WriteString("\n")
 	for _, n := range sortedNames(decls) {
 		fmt.Fprintf(&b, "pub use %s::%s;\n", ident(snake(n)), n)
+	}
+	if len(protocol) > 0 {
+		b.WriteString("\n// The protocol models that these models use.\n")
+		fmt.Fprintf(&b, "pub use %s::{\n", ProtocolLib)
+		for _, n := range sortedNames(protocol) {
+			fmt.Fprintf(&b, "    %s,\n", n)
+		}
+		b.WriteString("};\n")
 	}
 	return b.String()
 }
@@ -78,36 +162,55 @@ func writeIntEnum(b *strings.Builder, d *intEnumDecl) {
 	if d.doc != "" {
 		b.WriteString("///\n")
 	}
-	fmt.Fprintf(b, "/// A value not listed here decodes as `%s`, which keeps it; `new` gives a value's case.\n", unknownVariant)
-	b.WriteString("#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\n")
-	fmt.Fprintf(b, "pub enum %s {\n", d.name)
-	zero := fmt.Sprintf("%s::%s(0)", d.name, unknownVariant)
+	zero := fmt.Sprintf("%s::%s(UnknownValue::new_unchecked(0))", d.name, unknownVariant)
+	zeroDoc := fmt.Sprintf("`%s` holding 0", unknownVariant)
 	for _, c := range d.cases {
-		b.WriteString(docComment(c.doc, "    "))
-		fmt.Fprintf(b, "    %s,\n", c.variant)
 		if c.value == "0" {
 			zero = d.name + "::" + c.variant
+			zeroDoc = "`" + c.variant + "`"
 		}
 	}
+	fmt.Fprintf(b, "/// A value not listed here converts and decodes as `%s`, which keeps it; `From<%s>` gives a\n", unknownVariant, d.rawType)
+	b.WriteString("/// value's case. The `Default` is the zero value, 0, which Algorand's canonical encoding omits:\n")
+	fmt.Fprintf(b, "/// %s.\n", zeroDoc)
+	listedZero := zero != fmt.Sprintf("%s::%s(UnknownValue::new_unchecked(0))", d.name, unknownVariant)
+	if listedZero {
+		b.WriteString("#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]\n")
+	} else {
+		b.WriteString("#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\n")
+	}
+	fmt.Fprintf(b, "pub enum %s {\n", d.name)
+	for _, c := range d.cases {
+		b.WriteString(docComment(c.doc, "    "))
+		if c.value == "0" {
+			b.WriteString("    #[default]\n")
+		}
+		fmt.Fprintf(b, "    %s,\n", c.variant)
+	}
 	b.WriteString("    /// A value not listed here, kept as it is.\n")
-	fmt.Fprintf(b, "    %s(%s),\n}\n\n", unknownVariant, d.rawType)
+	fmt.Fprintf(b, "    %s(UnknownValue<%s>),\n}\n\n", unknownVariant, d.rawType)
 
-	b.WriteString("/// The zero value, 0.\n")
-	fmt.Fprintf(b, "impl Default for %s {\n    fn default() -> Self {\n        %s\n    }\n}\n\n", d.name, zero)
+	if !listedZero {
+		fmt.Fprintf(b, "impl Default for %s {\n    fn default() -> Self {\n        %s\n    }\n}\n\n", d.name, zero)
+	}
 
-	fmt.Fprintf(b, "impl %s {\n", d.name)
-	b.WriteString("    /// The case of a value, which need not be one listed here.\n")
-	fmt.Fprintf(b, "    pub fn new(value: %s) -> Self {\n        match value {\n", d.rawType)
+	fmt.Fprintf(b, "impl From<%s> for %s {\n", d.rawType, d.name)
+	fmt.Fprintf(b, "    fn from(value: %s) -> Self {\n        match value {\n", d.rawType)
 	for _, c := range d.cases {
 		fmt.Fprintf(b, "            %s => %s::%s,\n", c.value, d.name, c.variant)
 	}
-	fmt.Fprintf(b, "            _ => %s::%s(value),\n        }\n    }\n\n", d.name, unknownVariant)
+	fmt.Fprintf(b, "            _ => %s::%s(UnknownValue::new_unchecked(value)),\n        }\n    }\n}\n\n", d.name, unknownVariant)
+
+	fmt.Fprintf(b, "impl From<%s> for %s {\n", d.name, d.rawType)
+	fmt.Fprintf(b, "    fn from(value: %s) -> Self {\n        value.value()\n    }\n}\n\n", d.name)
+
+	fmt.Fprintf(b, "impl %s {\n", d.name)
 	b.WriteString("    /// The value, as it is encoded.\n")
 	fmt.Fprintf(b, "    pub fn value(&self) -> %s {\n        match self {\n", d.rawType)
 	for _, c := range d.cases {
 		fmt.Fprintf(b, "            %s::%s => %s,\n", d.name, c.variant, c.value)
 	}
-	fmt.Fprintf(b, "            %s::%s(value) => *value,\n        }\n    }\n\n", d.name, unknownVariant)
+	fmt.Fprintf(b, "            %s::%s(value) => *value.get(),\n        }\n    }\n\n", d.name, unknownVariant)
 	fmt.Fprintf(b, "    /// The value's name, such as %s, or `None` for a value not listed here.\n", rustString(d.cases[0].name))
 	b.WriteString("    pub fn name(&self) -> Option<&'static str> {\n        match self {\n")
 	for _, c := range d.cases {
@@ -121,7 +224,7 @@ func writeIntEnum(b *strings.Builder, d *intEnumDecl) {
 	b.WriteString("        match self.name() {\n            Some(name) => f.write_str(name),\n            None => write!(f, \"{}\", self.value()),\n        }\n    }\n}\n\n")
 	fmt.Fprintf(b, "impl Wire for %s {\n", d.name)
 	b.WriteString("    fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {\n")
-	fmt.Fprintf(b, "        Ok(Self::new(%s::from_wire(value, ctx)?))\n    }\n\n", d.rawType)
+	fmt.Fprintf(b, "        Ok(Self::from(%s::from_wire(value, ctx)?))\n    }\n\n", d.rawType)
 	b.WriteString("    fn to_wire(&self, ctx: WireContext) -> WireValue {\n        self.value().to_wire(ctx)\n    }\n\n")
 	b.WriteString("    fn is_wire_zero(&self) -> bool {\n        self.value() == 0\n    }\n}\n\n")
 	fmt.Fprintf(b, "impl QueryValue for %s {\n", d.name)
@@ -135,46 +238,66 @@ func writeEnum(b *strings.Builder, d *enumDecl) {
 	if d.doc != "" {
 		b.WriteString("///\n")
 	}
-	fmt.Fprintf(b, "/// A value not listed here decodes as `%s`, which keeps it; `new` gives a value's case.\n", unknownVariant)
-	b.WriteString("#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\n")
+	zero := fmt.Sprintf("%s::%s(UnknownValue::new_unchecked(String::new()))", d.name, unknownVariant)
+	zeroDoc := fmt.Sprintf("`%s` holding the empty string", unknownVariant)
+	for i, v := range d.values {
+		if v == "" {
+			zero = d.name + "::" + d.variants[i]
+			zeroDoc = "`" + d.variants[i] + "`"
+		}
+	}
+	fmt.Fprintf(b, "/// A value not listed here parses and decodes as `%s`, which keeps it; parse a value with\n", unknownVariant)
+	b.WriteString("/// `str::parse` or `From`. The `Default` is the zero value, the empty string, which Algorand's\n")
+	fmt.Fprintf(b, "/// canonical encoding omits: %s.\n", zeroDoc)
+	listedZero := zeroDoc[0] == '`' && !strings.HasPrefix(zeroDoc, "`"+unknownVariant+"`")
+	if listedZero {
+		b.WriteString("#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]\n")
+	} else {
+		b.WriteString("#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\n")
+	}
 	fmt.Fprintf(b, "pub enum %s {\n", d.name)
-	zero := fmt.Sprintf("%s::%s(String::new())", d.name, unknownVariant)
 	for i, v := range d.values {
 		if i < len(d.docs) {
 			b.WriteString(docComment(d.docs[i], "    "))
 		}
-		fmt.Fprintf(b, "    %s,\n", d.variants[i])
 		if v == "" {
-			zero = d.name + "::" + d.variants[i]
+			b.WriteString("    #[default]\n")
 		}
+		fmt.Fprintf(b, "    %s,\n", d.variants[i])
 	}
 	b.WriteString("    /// A value not listed here, kept as it is.\n")
-	fmt.Fprintf(b, "    %s(String),\n}\n\n", unknownVariant)
+	fmt.Fprintf(b, "    %s(UnknownValue<String>),\n}\n\n", unknownVariant)
 
-	b.WriteString("/// The zero value, the empty string.\n")
-	fmt.Fprintf(b, "impl Default for %s {\n    fn default() -> Self {\n        %s\n    }\n}\n\n", d.name, zero)
+	if !listedZero {
+		fmt.Fprintf(b, "impl Default for %s {\n    fn default() -> Self {\n        %s\n    }\n}\n\n", d.name, zero)
+	}
 
 	fmt.Fprintf(b, "impl %s {\n", d.name)
-	b.WriteString("    /// The case of a value, which need not be one listed here.\n")
-	b.WriteString("    pub fn new(value: impl Into<String>) -> Self {\n        let value = value.into();\n")
-	b.WriteString("        match value.as_str() {\n")
+	b.WriteString("    /// The case of a listed value.\n")
+	b.WriteString("    fn listed(value: &str) -> Option<Self> {\n        match value {\n")
 	for i, v := range d.values {
-		fmt.Fprintf(b, "            %s => %s::%s,\n", rustString(v), d.name, d.variants[i])
+		fmt.Fprintf(b, "            %s => Some(%s::%s),\n", rustString(v), d.name, d.variants[i])
 	}
-	fmt.Fprintf(b, "            _ => %s::%s(value),\n        }\n    }\n\n", d.name, unknownVariant)
+	b.WriteString("            _ => None,\n        }\n    }\n\n")
 	b.WriteString("    /// The value, as it is encoded.\n")
 	b.WriteString("    pub fn as_str(&self) -> &str {\n        match self {\n")
 	for i, v := range d.values {
 		fmt.Fprintf(b, "            %s::%s => %s,\n", d.name, d.variants[i], rustString(v))
 	}
-	fmt.Fprintf(b, "            %s::%s(value) => value,\n        }\n    }\n}\n\n", d.name, unknownVariant)
+	fmt.Fprintf(b, "            %s::%s(value) => value.get(),\n        }\n    }\n}\n\n", d.name, unknownVariant)
 
 	fmt.Fprintf(b, "impl std::fmt::Display for %s {\n", d.name)
 	b.WriteString("    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n        f.write_str(self.as_str())\n    }\n}\n\n")
-	fmt.Fprintf(b, "impl From<&str> for %s {\n    fn from(value: &str) -> Self {\n        Self::new(value)\n    }\n}\n\n", d.name)
+	fmt.Fprintf(b, "impl From<&str> for %s {\n    fn from(value: &str) -> Self {\n", d.name)
+	fmt.Fprintf(b, "        Self::listed(value).unwrap_or_else(|| %s::%s(UnknownValue::new_unchecked(value.to_owned())))\n    }\n}\n\n", d.name, unknownVariant)
+	fmt.Fprintf(b, "impl From<String> for %s {\n    fn from(value: String) -> Self {\n", d.name)
+	fmt.Fprintf(b, "        Self::listed(&value).unwrap_or_else(|| %s::%s(UnknownValue::new_unchecked(value)))\n    }\n}\n\n", d.name, unknownVariant)
+	b.WriteString("/// Parsing cannot fail: a value not listed here parses as `Unknown`.\n")
+	fmt.Fprintf(b, "impl std::str::FromStr for %s {\n    type Err = std::convert::Infallible;\n\n", d.name)
+	b.WriteString("    fn from_str(s: &str) -> Result<Self, Self::Err> {\n        Ok(Self::from(s))\n    }\n}\n\n")
 	fmt.Fprintf(b, "impl Wire for %s {\n", d.name)
 	b.WriteString("    fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {\n")
-	b.WriteString("        Ok(Self::new(String::from_wire(value, ctx)?))\n    }\n\n")
+	b.WriteString("        Ok(Self::from(String::from_wire(value, ctx)?))\n    }\n\n")
 	b.WriteString("    fn to_wire(&self, _: WireContext) -> WireValue {\n        WireValue::String(self.as_str().to_owned())\n    }\n\n")
 	b.WriteString("    fn is_wire_zero(&self) -> bool {\n        self.as_str().is_empty()\n    }\n}\n\n")
 	fmt.Fprintf(b, "impl QueryValue for %s {\n", d.name)
@@ -183,7 +306,7 @@ func writeEnum(b *strings.Builder, d *enumDecl) {
 
 // writeUnion writes the enum of an x-algorand-exclusive property set. It is not a wire value of
 // its own: its struct decodes and encodes it among its own fields, with the helpers written here.
-func writeUnion(b *strings.Builder, d *unionDecl) {
+func writeUnion(b *strings.Builder, d *unionDecl, eq bool) {
 	b.WriteString(docComment(d.doc, ""))
 	if d.doc != "" {
 		b.WriteString("///\n")
@@ -192,7 +315,7 @@ func writeUnion(b *strings.Builder, d *unionDecl) {
 	b.WriteString("///\n")
 	b.WriteString("/// A key not listed here cannot be told apart from another field of that map, so a value of a\n")
 	b.WriteString("/// kind added later decodes as no value at all. Cases may be added in later versions.\n")
-	b.WriteString("#[derive(Clone, Debug, PartialEq)]\n")
+	b.WriteString(derives("Clone, Debug, PartialEq", eq))
 	b.WriteString("#[non_exhaustive]\n")
 	fmt.Fprintf(b, "pub enum %s {\n", d.name)
 	for _, c := range d.cases {
@@ -238,7 +361,7 @@ func writeUnion(b *strings.Builder, d *unionDecl) {
 // entries as they are. A union
 // without a name is the whole structure and implements Wire with them; a named one is a field
 // of its struct, whose Wire implementation calls them.
-func writeTagged(b *strings.Builder, d *taggedDecl) {
+func writeTagged(b *strings.Builder, d *taggedDecl, eq bool) {
 	tag := d.tag
 	b.WriteString(docComment(d.doc, ""))
 	if d.doc != "" {
@@ -252,7 +375,7 @@ func writeTagged(b *strings.Builder, d *taggedDecl) {
 		fmt.Fprintf(b, "/// Decided by `%s`: each case holds the fields that its tag uses, which are encoded with the tag\n", tag.key)
 		b.WriteString("/// in the map of the structure that holds it.\n")
 	}
-	b.WriteString("#[derive(Clone, Debug, PartialEq)]\n")
+	b.WriteString(derives("Clone, Debug, PartialEq", eq))
 	fmt.Fprintf(b, "pub enum %s {\n", d.name)
 	for _, v := range d.variants {
 		b.WriteString(docComment(v.doc, "    "))
@@ -305,14 +428,19 @@ func writeTagged(b *strings.Builder, d *taggedDecl) {
 		}
 		fmt.Fprintf(b, "            %s => %s,\n", pattern, tagConst(v))
 	}
-	fmt.Fprintf(b, "            %s::%s { %s, .. } => %s.clone(),\n", d.name, unknownVariant, tag.name, tag.name)
+	if d.tagCopy {
+		fmt.Fprintf(b, "            %s::%s { %s, .. } => *%s,\n", d.name, unknownVariant, tag.name, tag.name)
+	} else {
+		fmt.Fprintf(b, "            %s::%s { %s, .. } => %s.clone(),\n", d.name, unknownVariant, tag.name, tag.name)
+	}
 	b.WriteString("        }\n    }\n\n")
 
 	b.WriteString("    /// Decodes the union from the fields of `o`, the map `value`.\n")
-	b.WriteString("    pub(crate) fn from_wire_fields(o: &WireObject<'_>, value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {\n")
+	ctxParam := "ctx"
 	if !d.hasEmbedded() {
-		b.WriteString("        let _ = ctx;\n")
+		ctxParam = "_ctx"
 	}
+	fmt.Fprintf(b, "    pub(crate) fn from_wire_fields(o: &WireObject<'_>, value: &WireValue, %s: WireContext) -> Result<Self, WireError> {\n", ctxParam)
 	fmt.Fprintf(b, "        let tag: %s = o.or_zero(%s)?;\n", tag.typ, rustString(tag.key))
 	b.WriteString("        match tag {\n")
 	for _, v := range d.variants {
@@ -353,11 +481,17 @@ func writeTagged(b *strings.Builder, d *taggedDecl) {
 
 	b.WriteString("    /// Whether every field of the union is zero, so that it encodes as nothing.\n")
 	b.WriteString("    pub(crate) fn fields_are_zero(&self) -> bool {\n        match self {\n")
+	// A listed case is zero only if its tag is the zero value and its member, if any, is zero.
 	for _, v := range d.variants {
-		if v.member < 0 {
-			fmt.Fprintf(b, "            %s::%s => %s.is_wire_zero(),\n", d.name, v.name, tagConst(v))
-		} else {
-			fmt.Fprintf(b, "            %s::%s(v) => %s.is_wire_zero() && v.is_wire_zero(),\n", d.name, v.name, tagConst(v))
+		switch {
+		case !v.zeroTag && v.member < 0:
+			fmt.Fprintf(b, "            %s::%s => false,\n", d.name, v.name)
+		case !v.zeroTag:
+			fmt.Fprintf(b, "            %s::%s(_) => false,\n", d.name, v.name)
+		case v.member < 0:
+			fmt.Fprintf(b, "            %s::%s => true,\n", d.name, v.name)
+		default:
+			fmt.Fprintf(b, "            %s::%s(v) => v.is_wire_zero(),\n", d.name, v.name)
 		}
 	}
 	fmt.Fprintf(b, "            %s => tag.is_wire_zero() && %s.is_empty_map(),\n", otherPattern, rawMember)
@@ -376,7 +510,7 @@ func writeTagged(b *strings.Builder, d *taggedDecl) {
 	b.WriteString("    fn is_wire_zero(&self) -> bool {\n        self.fields_are_zero()\n    }\n}\n")
 }
 
-func writeStruct(b *strings.Builder, d *structDecl) {
+func writeStruct(b *strings.Builder, d *structDecl, eq bool) {
 	b.WriteString(docComment(d.doc, ""))
 	if d.canonical {
 		if d.doc != "" {
@@ -385,10 +519,16 @@ func writeStruct(b *strings.Builder, d *structDecl) {
 		b.WriteString("/// A protocol structure in Algorand's canonical encoding: an absent field holds its zero\n")
 		b.WriteString("/// value, its `Default`, and fields holding their zero values are omitted when encoding.\n")
 	}
-	b.WriteString("#[derive(Clone, Debug, Default, PartialEq)]\n")
+	b.WriteString(derives("Clone, Debug, Default, PartialEq", eq))
 	fmt.Fprintf(b, "pub struct %s {\n", d.name)
 	for _, f := range d.fields {
 		b.WriteString(docComment(f.doc, "    "))
+		if f.emptyDefault {
+			if f.doc != "" {
+				b.WriteString("    ///\n")
+			}
+			b.WriteString("    /// Empty when the response leaves it out.\n")
+		}
 		fmt.Fprintf(b, "    pub %s: %s,\n", f.name, fieldType(f))
 	}
 	b.WriteString("}\n\n")
@@ -423,7 +563,7 @@ func writeStruct(b *strings.Builder, d *structDecl) {
 				expr = fmt.Sprintf("%s::from_wire_fields(&o, value, ctx)?", f.typ)
 			case f.optional:
 				expr = fmt.Sprintf("o.optional(%s)?", rustString(f.key))
-			case d.canonical:
+			case d.canonical, f.emptyDefault:
 				expr = fmt.Sprintf("o.or_zero(%s)?", rustString(f.key))
 			default:
 				expr = fmt.Sprintf("o.required(%s)?", rustString(f.key))
@@ -451,7 +591,7 @@ func writeStruct(b *strings.Builder, d *structDecl) {
 			fmt.Fprintf(b, "        self.%s.to_wire_fields(&mut o);\n", f.name)
 		case f.optional:
 			fmt.Fprintf(b, "        o.set_if_present(%s, &self.%s);\n", rustString(f.key), f.name)
-		case d.canonical:
+		case d.canonical, f.emptyDefault:
 			fmt.Fprintf(b, "        o.set_if_non_zero(%s, &self.%s);\n", rustString(f.key), f.name)
 		default:
 			fmt.Fprintf(b, "        o.set(%s, &self.%s);\n", rustString(f.key), f.name)
@@ -466,7 +606,7 @@ func writeStruct(b *strings.Builder, d *structDecl) {
 			if f.tagged != nil {
 				conds = append(conds, "self."+f.name+".fields_are_zero()")
 			} else if f.union != nil {
-				conds = append(conds, fmt.Sprintf("self.%s.as_ref().map_or(true, %s::is_wire_zero)", f.name, f.typ))
+				conds = append(conds, fmt.Sprintf("self.%s.as_ref().is_none_or(%s::is_wire_zero)", f.name, f.typ))
 			} else if f.optional {
 				conds = append(conds, "self."+f.name+".is_none()")
 			} else {
@@ -536,7 +676,13 @@ func clientFile(a *api) string {
 			continue
 		}
 		fmt.Fprintf(&b, "\n/// The optional parameters of [`%s::%s`].\n", a.client, bareIdent(o.name))
-		b.WriteString("#[derive(Clone, Debug, Default, PartialEq)]\n")
+		eq := true
+		for _, p := range o.optionalParams() {
+			if strings.Contains(p.typ, "f64") {
+				eq = false
+			}
+		}
+		b.WriteString(derives("Clone, Debug, Default, PartialEq", eq))
 		fmt.Fprintf(&b, "pub struct %s {\n", o.paramsStruct)
 		for _, p := range o.optionalParams() {
 			b.WriteString(docComment(p.doc, "    "))
@@ -585,7 +731,7 @@ func writeOperation(b *strings.Builder, o operation) {
 
 	args := []string{"&self"}
 	for _, p := range params {
-		args = append(args, fmt.Sprintf("%s: %s", p.ident, p.typ))
+		args = append(args, fmt.Sprintf("%s: %s", p.ident, argType(o, p)))
 	}
 	if o.paramsStruct != "" {
 		args = append(args, fmt.Sprintf("%s: %s", paramsArg, o.paramsStruct))
@@ -603,7 +749,7 @@ func writeOperation(b *strings.Builder, o operation) {
 	fmt.Fprintf(b, "%s%s query = QueryItems::new();\n", in2, query)
 	for _, p := range o.queryParams {
 		if p.required {
-			fmt.Fprintf(b, "%squery.add(%s, &%s);\n", in2, rustString(p.name), p.ident)
+			fmt.Fprintf(b, "%squery.add(%s, %s);\n", in2, rustString(p.name), borrow(argType(o, p), p.ident))
 		} else {
 			fmt.Fprintf(b, "%squery.add_optional(%s, &%s.%s);\n", in2, rustString(p.name), paramsArg, p.ident)
 		}
@@ -612,13 +758,14 @@ func writeOperation(b *strings.Builder, o operation) {
 		fmt.Fprintf(b, "%squery.add(\"format\", \"msgpack\");\n", in2)
 	}
 
-	identOf := map[string]string{}
+	identOf, argOf := map[string]string{}, map[string]string{}
 	for _, p := range o.pathParams {
 		identOf[p.name] = p.ident
+		argOf[p.name] = argType(o, p)
 	}
 	var pathArgs []string
 	format := pathParamRE.ReplaceAllStringFunc(strings.NewReplacer("{", "{{", "}", "}}").Replace(o.path), func(m string) string {
-		pathArgs = append(pathArgs, "path_component(&"+identOf[m[2:len(m)-2]]+")")
+		pathArgs = append(pathArgs, "path_component("+borrow(argOf[m[2:len(m)-2]], identOf[m[2:len(m)-2]])+")")
 		return "{}"
 	})
 	if len(pathArgs) == 0 {
@@ -648,7 +795,8 @@ func writeOperation(b *strings.Builder, o operation) {
 			body = fmt.Sprintf("%s.%s.as_ref().map(|b| (%s, %s))", paramsArg, o.body.ident, encode("b"), ct)
 		}
 	}
-	call := fmt.Sprintf("ApiRequest::send(self.transport.as_ref(), %s, path, query, %s).await", rustString(o.method), body)
+	method := "Method::" + upperCamel(strings.ToLower(o.method))
+	call := fmt.Sprintf("send_request(self.transport.as_ref(), %s, path, query, %s).await", method, body)
 
 	switch o.resultKind {
 	case resultVoid:
@@ -664,9 +812,36 @@ func writeOperation(b *strings.Builder, o operation) {
 			f = "WireFormat::Msgpack"
 		}
 		fmt.Fprintf(b, "%slet body = %s?;\n", in2, call)
-		fmt.Fprintf(b, "%sApiRequest::decode(&body, %s)\n", in2, f)
+		fmt.Fprintf(b, "%sdecode_response(&body, %s)\n", in2, f)
 	}
 	fmt.Fprintf(b, "%s}\n", in)
+}
+
+// borrow returns a reference to the argument ident of type typ, which is ident itself if the
+// argument is already one.
+func borrow(typ, ident string) string {
+	if strings.HasPrefix(typ, "&") {
+		return ident
+	}
+	return "&" + ident
+}
+
+// argType returns the type of a required parameter as a method argument. The method only reads a
+// string, array, or model, so it borrows one; a raw body, which becomes the request body, is
+// taken as it is.
+func argType(o operation, p param) string {
+	isBody := o.body != nil && p.ident == o.body.ident
+	switch {
+	case isBody && o.bodyRaw:
+		return p.typ
+	case p.typ == "String":
+		return "&str"
+	case strings.HasPrefix(p.typ, "Vec<"):
+		return "&[" + strings.TrimSuffix(strings.TrimPrefix(p.typ, "Vec<"), ">") + "]"
+	case isBody:
+		return "&" + p.typ
+	}
+	return p.typ
 }
 
 func sortedNames(decls map[string]decl) []string {

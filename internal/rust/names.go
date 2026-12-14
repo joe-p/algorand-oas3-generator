@@ -17,6 +17,22 @@ var initialisms = map[string]bool{
 	"UUID": true, "URI": true, "URL": true, "UTF8": true, "VM": true, "XML": true,
 }
 
+// typeRenames gives Rust names to schemas whose own names would be poor Rust type names, such as
+// algod's Box, which would shadow std's Box in code that glob-imports a crate.
+var typeRenames = map[string]string{"Box": "AppBox"}
+
+// typeName returns the Rust type name of the schema name.
+func typeName(schema string) string {
+	if r, ok := typeRenames[schema]; ok {
+		return r
+	}
+	return schema
+}
+
+// memberRenames gives Rust names to the members of tagged unions, keyed by schema and property
+// key, whose own names would need a raw identifier, such as Transaction's type.
+var memberRenames = map[string]string{"Transaction.type": "txn_type"}
+
 // rustKeywords are the strict and reserved keywords, which must be written as raw identifiers
 // (r#type) to be used as names.
 var rustKeywords = map[string]bool{
@@ -146,16 +162,32 @@ const unknownVariant = "Unknown"
 // docComment formats a description as a /// comment at the given indentation, or returns ""
 // for an empty description. rustdoc runs indented and fenced code blocks as doctests, so lines
 // are indented by at most three spaces and fences are marked as text.
+// listItemRE matches a markdown list item.
+var listItemRE = regexp.MustCompile(`^([-*+]|[0-9]+[.)]) `)
+
 func docComment(desc, indent string) string {
 	desc = strings.TrimSpace(desc)
 	if desc == "" {
 		return ""
 	}
 	var b strings.Builder
-	inFence := false
+	inFence, inList := false, false
 	for _, line := range strings.Split(desc, "\n") {
 		line = strings.TrimRight(strings.ReplaceAll(line, "\t", "    "), " ")
 		trimmed := strings.TrimLeft(line, " ")
+		if !inFence {
+			// A line that follows a list without indentation starts a paragraph of its own;
+			// markdown would otherwise continue the last item with it.
+			switch {
+			case listItemRE.MatchString(trimmed):
+				inList = true
+			case line == "":
+				inList = false
+			case inList && trimmed == line:
+				b.WriteString(indent + "///\n")
+				inList = false
+			}
+		}
 		if n := len(line) - len(trimmed); n > 3 {
 			line = "   " + trimmed
 		}

@@ -6,21 +6,33 @@ use super::http::{BoxFuture, HttpRequest, HttpResponse, HttpTransport, Transport
 /// token. It is available with the `reqwest` feature.
 #[derive(Clone, Debug)]
 pub struct ReqwestTransport {
-    pub base_url: String,
-    pub headers: Vec<(String, String)>,
-    pub client: reqwest::Client,
+    base_url: String,
+    headers: Vec<(String, String)>,
+    client: reqwest::Client,
 }
 
 impl ReqwestTransport {
+    /// A transport for the server at `base_url` that adds `headers` to every request.
     pub fn new(base_url: impl Into<String>, headers: Vec<(String, String)>) -> Self {
-        ReqwestTransport { base_url: base_url.into(), headers, client: reqwest::Client::new() }
+        Self::with_client(base_url, headers, reqwest::Client::new())
+    }
+
+    /// A transport that sends its requests with `client`, configured as the caller needs, such as
+    /// with timeouts or a proxy.
+    pub fn with_client(base_url: impl Into<String>, headers: Vec<(String, String)>, client: reqwest::Client) -> Self {
+        ReqwestTransport { base_url: base_url.into(), headers, client }
+    }
+
+    /// The server's base URL.
+    pub fn base_url(&self) -> &str {
+        &self.base_url
     }
 }
 
 impl HttpTransport for ReqwestTransport {
     fn send(&self, request: HttpRequest) -> BoxFuture<'_, Result<HttpResponse, TransportError>> {
         std::boxed::Box::pin(async move {
-            let method = reqwest::Method::from_bytes(request.method.as_bytes())?;
+            let method = reqwest::Method::from_bytes(request.method.as_str().as_bytes())?;
             let mut builder = self.client.request(method, request.url(&self.base_url));
             for (name, value) in self.headers.iter().chain(&request.headers) {
                 builder = builder.header(name, value);

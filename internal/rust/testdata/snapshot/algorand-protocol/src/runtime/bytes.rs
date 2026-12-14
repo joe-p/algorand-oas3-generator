@@ -5,6 +5,75 @@ use std::str::FromStr;
 
 use super::wire::{QueryValue, Wire, WireContext, WireError, WireFormat, WireKey, WireValue};
 
+/// An error parsing an address, a block hash, or a digest from a string or from bytes of the
+/// wrong length.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParseError {
+    message: String,
+}
+
+impl ParseError {
+    fn new(message: impl Into<String>) -> Self {
+        ParseError { message: message.into() }
+    }
+}
+
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+impl From<ParseError> for WireError {
+    fn from(e: ParseError) -> Self {
+        WireError::new(e.message)
+    }
+}
+
+/// The conversions that every 32-byte value type has: from and to its array, a slice of 32 bytes,
+/// and a view of its bytes.
+macro_rules! bytes32 {
+    ($t:ident, $what:literal) => {
+        impl $t {
+            /// The 32 bytes.
+            pub fn as_bytes(&self) -> &[u8; 32] {
+                &self.0
+            }
+        }
+
+        impl From<[u8; 32]> for $t {
+            fn from(bytes: [u8; 32]) -> Self {
+                $t(bytes)
+            }
+        }
+
+        impl From<$t> for [u8; 32] {
+            fn from(value: $t) -> Self {
+                value.0
+            }
+        }
+
+        impl TryFrom<&[u8]> for $t {
+            type Error = ParseError;
+
+            fn try_from(bytes: &[u8]) -> Result<Self, ParseError> {
+                let bytes: [u8; 32] = bytes
+                    .try_into()
+                    .map_err(|_| ParseError::new(format!("{} has 32 bytes, got {}", $what, bytes.len())))?;
+                Ok($t(bytes))
+            }
+        }
+
+        impl AsRef<[u8]> for $t {
+            fn as_ref(&self) -> &[u8] {
+                &self.0
+            }
+        }
+    };
+}
+
 /// A Go string from an Algorand protocol structure, which may hold arbitrary bytes, such as an
 /// asset name, a TEAL key or value, or a log message.
 ///
@@ -98,19 +167,6 @@ impl Address {
     /// The address whose public key is all zeros.
     pub const ZERO: Address = Address([0; 32]);
 
-    /// The address of a 32-byte public key.
-    pub fn from_public_key(key: &[u8]) -> Result<Self, WireError> {
-        let key: [u8; 32] = key
-            .try_into()
-            .map_err(|_| WireError::new(format!("an address public key has 32 bytes, got {}", key.len())))?;
-        Ok(Address(key))
-    }
-
-    /// The 32-byte public key.
-    pub fn public_key(&self) -> &[u8; 32] {
-        &self.0
-    }
-
     fn checksum(key: &[u8; 32]) -> [u8; 4] {
         let hash = sha512_256(key);
         [hash[28], hash[29], hash[30], hash[31]]
@@ -119,20 +175,22 @@ impl Address {
 
 /// Parses a 58-character address and verifies its checksum.
 impl FromStr for Address {
-    type Err = WireError;
+    type Err = ParseError;
 
-    fn from_str(s: &str) -> Result<Self, WireError> {
+    fn from_str(s: &str) -> Result<Self, ParseError> {
         let decoded = match base32_decode(s) {
             Some(d) if s.len() == 58 && d.len() == 36 => d,
-            _ => return Err(WireError::new(format!("invalid address {}", s))),
+            _ => return Err(ParseError::new(format!("invalid address {}", s))),
         };
-        let address = Address::from_public_key(&decoded[..32])?;
+        let address = Address::try_from(&decoded[..32])?;
         if Address::checksum(&address.0) != decoded[32..] {
-            return Err(WireError::new(format!("invalid address checksum {}", s)));
+            return Err(ParseError::new(format!("invalid address checksum {}", s)));
         }
         Ok(address)
     }
 }
+
+bytes32!(Address, "an address public key");
 
 impl fmt::Display for Address {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -151,8 +209,8 @@ impl fmt::Debug for Address {
 impl Wire for Address {
     fn from_wire(value: &WireValue, _: WireContext) -> Result<Self, WireError> {
         match value {
-            WireValue::String(s) => s.parse(),
-            WireValue::Bytes(d) | WireValue::BinaryString(d) => Address::from_public_key(d),
+            WireValue::String(s) => Ok(s.parse()?),
+            WireValue::Bytes(d) | WireValue::BinaryString(d) => Ok(Address::try_from(d.as_slice())?),
             _ => Err(value.mismatch("an address")),
         }
     }
@@ -192,23 +250,18 @@ pub struct BlockHash(pub [u8; 32]);
 impl BlockHash {
     /// The hash whose bytes are all zero, which genesis blocks have as their previous hash.
     pub const ZERO: BlockHash = BlockHash([0; 32]);
-
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, WireError> {
-        let bytes: [u8; 32] = bytes
-            .try_into()
-            .map_err(|_| WireError::new(format!("a block hash has 32 bytes, got {}", bytes.len())))?;
-        Ok(BlockHash(bytes))
-    }
 }
+
+bytes32!(BlockHash, "a block hash");
 
 /// Parses the "blk-" form.
 impl FromStr for BlockHash {
-    type Err = WireError;
+    type Err = ParseError;
 
-    fn from_str(s: &str) -> Result<Self, WireError> {
+    fn from_str(s: &str) -> Result<Self, ParseError> {
         match s.strip_prefix("blk-").and_then(base32_decode) {
-            Some(d) => BlockHash::from_bytes(&d),
-            None => Err(WireError::new(format!("invalid block hash {}", s))),
+            Some(d) => BlockHash::try_from(d.as_slice()),
+            None => Err(ParseError::new(format!("invalid block hash {}", s))),
         }
     }
 }
@@ -228,8 +281,8 @@ impl fmt::Debug for BlockHash {
 impl Wire for BlockHash {
     fn from_wire(value: &WireValue, _: WireContext) -> Result<Self, WireError> {
         match value {
-            WireValue::String(s) => s.parse(),
-            WireValue::Bytes(d) | WireValue::BinaryString(d) => BlockHash::from_bytes(d),
+            WireValue::String(s) => Ok(s.parse()?),
+            WireValue::Bytes(d) | WireValue::BinaryString(d) => Ok(BlockHash::try_from(d.as_slice())?),
             _ => Err(value.mismatch("a block hash")),
         }
     }
@@ -258,27 +311,22 @@ impl Sha512_256Digest {
     /// group of a transaction that is not in a group.
     pub const ZERO: Sha512_256Digest = Sha512_256Digest([0; 32]);
 
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, WireError> {
-        let bytes: [u8; 32] = bytes
-            .try_into()
-            .map_err(|_| WireError::new(format!("a digest has 32 bytes, got {}", bytes.len())))?;
-        Ok(Sha512_256Digest(bytes))
-    }
-
     /// The SHA-512/256 digest of `data`.
     pub fn hash(data: &[u8]) -> Self {
         Sha512_256Digest(sha512_256(data))
     }
 }
 
+bytes32!(Sha512_256Digest, "a digest");
+
 /// Parses the base32 form, such as a 52-character transaction ID.
 impl FromStr for Sha512_256Digest {
-    type Err = WireError;
+    type Err = ParseError;
 
-    fn from_str(s: &str) -> Result<Self, WireError> {
+    fn from_str(s: &str) -> Result<Self, ParseError> {
         match base32_decode(s) {
-            Some(d) if base32_encode(&d) == s => Sha512_256Digest::from_bytes(&d),
-            _ => Err(WireError::new(format!("invalid digest {}", s))),
+            Some(d) if base32_encode(&d) == s => Sha512_256Digest::try_from(d.as_slice()),
+            _ => Err(ParseError::new(format!("invalid digest {}", s))),
         }
     }
 }
@@ -295,15 +343,10 @@ impl fmt::Debug for Sha512_256Digest {
     }
 }
 
-impl AsRef<[u8]> for Sha512_256Digest {
-    fn as_ref(&self) -> &[u8] {
-        &self.0
-    }
-}
-
 impl Wire for Sha512_256Digest {
     fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
-        Sha512_256Digest::from_bytes(&super::wire::Bytes::from_wire(value, ctx)?)
+        let bytes = super::wire::Bytes::from_wire(value, ctx)?;
+        Ok(Sha512_256Digest::try_from(&bytes[..])?)
     }
     fn to_wire(&self, ctx: WireContext) -> WireValue {
         super::wire::Bytes(self.0.to_vec()).to_wire(ctx)
