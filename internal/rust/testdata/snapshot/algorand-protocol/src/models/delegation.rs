@@ -8,7 +8,11 @@ use crate::runtime::*;
 /// The signature that delegates the authority of the account that signed it to the program, if any. A LogicSig carries at most one; without one, the program is the account, whose address is the program's hash.
 ///
 /// Each case is encoded under its own key in the map of the structure that holds it.
+///
+/// A key not listed here cannot be told apart from another field of that map, so a value of a
+/// kind added later decodes as no value at all. Cases may be added in later versions.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Delegation {
     /// An Ed25519 signature of the program.
     Sig(Bytes),

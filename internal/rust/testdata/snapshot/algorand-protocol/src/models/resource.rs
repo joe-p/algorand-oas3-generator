@@ -8,7 +8,11 @@ use crate::runtime::*;
 /// The resource that the entry references. An entry references at most one; an empty entry adds box quota.
 ///
 /// Each case is encoded under its own key in the map of the structure that holds it.
+///
+/// A key not listed here cannot be told apart from another field of that map, so a value of a
+/// kind added later decodes as no value at all. Cases may be added in later versions.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Resource {
     /// An account.
     Address(Address),

@@ -189,7 +189,11 @@ func writeUnion(b *strings.Builder, d *unionDecl) {
 		b.WriteString("///\n")
 	}
 	b.WriteString("/// Each case is encoded under its own key in the map of the structure that holds it.\n")
+	b.WriteString("///\n")
+	b.WriteString("/// A key not listed here cannot be told apart from another field of that map, so a value of a\n")
+	b.WriteString("/// kind added later decodes as no value at all. Cases may be added in later versions.\n")
 	b.WriteString("#[derive(Clone, Debug, PartialEq)]\n")
+	b.WriteString("#[non_exhaustive]\n")
 	fmt.Fprintf(b, "pub enum %s {\n", d.name)
 	for _, c := range d.cases {
 		b.WriteString(docComment(c.doc, "    "))

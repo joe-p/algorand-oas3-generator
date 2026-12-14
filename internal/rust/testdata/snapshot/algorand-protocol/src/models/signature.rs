@@ -8,7 +8,11 @@ use crate::runtime::*;
 /// The signature that authorizes the transaction. A transaction carries at most one; only a state proof transaction is valid without one.
 ///
 /// Each case is encoded under its own key in the map of the structure that holds it.
+///
+/// A key not listed here cannot be told apart from another field of that map, so a value of a
+/// kind added later decodes as no value at all. Cases may be added in later versions.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Signature {
     /// An Ed25519 signature.
     Sig(Bytes),
