@@ -12,7 +12,10 @@ use super::wire::{WireError, WireValue};
 const MAX_DEPTH: usize = 512;
 
 pub(crate) fn read_json(data: &[u8]) -> Result<WireValue, WireError> {
-    let mut r = JsonReader { bytes: data, pos: 0 };
+    let mut r = JsonReader {
+        bytes: data,
+        pos: 0,
+    };
     r.skip_space();
     let value = r.value(0)?;
     r.skip_space();
@@ -144,12 +147,15 @@ impl JsonReader<'_> {
         }
         match text.parse::<f64>() {
             Ok(d) if !text.is_empty() => Ok(WireValue::Float(d)),
-            _ => Err(self.error(&format!("invalid number {}", text))),
+            _ => Err(self.error(&format!("invalid number {text}"))),
         }
     }
 
     fn hex4(&mut self) -> Result<u32, WireError> {
-        let digits = self.bytes.get(self.pos..self.pos + 4).and_then(|d| std::str::from_utf8(d).ok());
+        let digits = self
+            .bytes
+            .get(self.pos..self.pos + 4)
+            .and_then(|d| std::str::from_utf8(d).ok());
         match digits.and_then(|d| u32::from_str_radix(d, 16).ok()) {
             Some(v) => {
                 self.pos += 4;
@@ -183,7 +189,9 @@ impl JsonReader<'_> {
                         b't' => out.push(b'\t'),
                         b'u' => {
                             let mut scalar = self.hex4()?;
-                            if (0xd800..0xdc00).contains(&scalar) && self.bytes[self.pos..].starts_with(b"\\u") {
+                            if (0xd800..0xdc00).contains(&scalar)
+                                && self.bytes[self.pos..].starts_with(b"\\u")
+                            {
                                 self.pos += 2;
                                 let low = self.hex4()?;
                                 if (0xdc00..0xe000).contains(&low) {
@@ -213,12 +221,11 @@ pub(crate) fn write_json(value: &WireValue) -> Vec<u8> {
 
 fn write_json_value(value: &WireValue, out: &mut Vec<u8>) {
     match value {
-        WireValue::Null => out.extend_from_slice(b"null"),
         WireValue::Bool(b) => out.extend_from_slice(if *b { b"true" } else { b"false" }),
         WireValue::Int(n) => out.extend_from_slice(n.to_string().as_bytes()),
         WireValue::Uint(n) => out.extend_from_slice(n.to_string().as_bytes()),
-        WireValue::Float(d) if d.is_finite() => out.extend_from_slice(format!("{:?}", d).as_bytes()),
-        WireValue::Float(_) => out.extend_from_slice(b"null"),
+        WireValue::Float(d) if d.is_finite() => out.extend_from_slice(format!("{d:?}").as_bytes()),
+        WireValue::Null | WireValue::Float(_) => out.extend_from_slice(b"null"),
         WireValue::String(s) => write_json_string(s, out),
         WireValue::BinaryString(d) => write_json_string(&String::from_utf8_lossy(d), out),
         WireValue::Bytes(d) => write_json_string(&base64_encode(d), out),
@@ -240,7 +247,9 @@ fn write_json_value(value: &WireValue, out: &mut Vec<u8>) {
                 }
                 match k {
                     WireValue::String(s) => write_json_string(s, out),
-                    WireValue::BinaryString(d) => write_json_string(&String::from_utf8_lossy(d), out),
+                    WireValue::BinaryString(d) => {
+                        write_json_string(&String::from_utf8_lossy(d), out)
+                    }
                     WireValue::Bytes(d) => write_json_string(&base64_encode(d), out),
                     WireValue::Int(n) => write_json_string(&n.to_string(), out),
                     WireValue::Uint(n) => write_json_string(&n.to_string(), out),
@@ -263,7 +272,7 @@ fn write_json_string(s: &str, out: &mut Vec<u8>) {
             b'\n' => out.extend_from_slice(b"\\n"),
             b'\r' => out.extend_from_slice(b"\\r"),
             b'\t' => out.extend_from_slice(b"\\t"),
-            0..=0x1f => out.extend_from_slice(format!("\\u{:04x}", b).as_bytes()),
+            0..=0x1f => out.extend_from_slice(format!("\\u{b:04x}").as_bytes()),
             _ => out.push(b),
         }
     }
@@ -271,7 +280,10 @@ fn write_json_string(s: &str, out: &mut Vec<u8>) {
 }
 
 pub(crate) fn read_msgpack(data: &[u8]) -> Result<WireValue, WireError> {
-    let mut r = MsgpackReader { bytes: data, pos: 0 };
+    let mut r = MsgpackReader {
+        bytes: data,
+        pos: 0,
+    };
     let value = r.value(0)?;
     if r.pos != data.len() {
         return Err(WireError::new("invalid msgpack: trailing data"));
@@ -290,14 +302,18 @@ fn unexpected_end() -> WireError {
 
 impl<'a> MsgpackReader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], WireError> {
-        let end = self.pos.checked_add(n).filter(|&e| e <= self.bytes.len()).ok_or_else(unexpected_end)?;
+        let end = self
+            .pos
+            .checked_add(n)
+            .filter(|&e| e <= self.bytes.len())
+            .ok_or_else(unexpected_end)?;
         let out = &self.bytes[self.pos..end];
         self.pos = end;
         Ok(out)
     }
 
     fn uint(&mut self, n: usize) -> Result<u64, WireError> {
-        Ok(self.take(n)?.iter().fold(0, |v, &b| v << 8 | b as u64))
+        Ok(self.take(n)?.iter().fold(0, |v, &b| v << 8 | u64::from(b)))
     }
 
     fn len(&mut self, n: usize) -> Result<usize, WireError> {
@@ -310,7 +326,7 @@ impl<'a> MsgpackReader<'a> {
         }
         let b = self.take(1)?[0];
         Ok(match b {
-            0x00..=0x7f => WireValue::Uint(b as u64),
+            0x00..=0x7f => WireValue::Uint(u64::from(b)),
             0x80..=0x8f => return self.map((b & 0x0f) as usize, depth),
             0x90..=0x9f => return self.array((b & 0x0f) as usize, depth),
             0xa0..=0xbf => return self.str((b & 0x1f) as usize),
@@ -329,15 +345,15 @@ impl<'a> MsgpackReader<'a> {
                 let n = self.len(4)?;
                 WireValue::Bytes(self.take(n)?.to_vec())
             }
-            0xca => WireValue::Float(f32::from_bits(self.uint(4)? as u32) as f64),
+            0xca => WireValue::Float(f64::from(f32::from_bits(self.uint(4)? as u32))),
             0xcb => WireValue::Float(f64::from_bits(self.uint(8)?)),
             0xcc => WireValue::Uint(self.uint(1)?),
             0xcd => WireValue::Uint(self.uint(2)?),
             0xce => WireValue::Uint(self.uint(4)?),
             0xcf => WireValue::Uint(self.uint(8)?),
-            0xd0 => WireValue::integer(self.uint(1)? as u8 as i8 as i64),
-            0xd1 => WireValue::integer(self.uint(2)? as u16 as i16 as i64),
-            0xd2 => WireValue::integer(self.uint(4)? as u32 as i32 as i64),
+            0xd0 => WireValue::integer(i64::from(self.uint(1)? as u8 as i8)),
+            0xd1 => WireValue::integer(i64::from(self.uint(2)? as u16 as i16)),
+            0xd2 => WireValue::integer(i64::from(self.uint(4)? as u32 as i32)),
             0xd3 => WireValue::integer(self.uint(8)? as i64),
             0xd9 => {
                 let n = self.len(1)?;
@@ -367,8 +383,12 @@ impl<'a> MsgpackReader<'a> {
                 let n = self.len(4)?;
                 return self.map(n, depth);
             }
-            0xe0..=0xff => WireValue::Int(b as i8 as i64),
-            _ => return Err(WireError::new(format!("invalid msgpack: unsupported type 0x{:02x}", b))),
+            0xe0..=0xff => WireValue::Int(i64::from(b as i8)),
+            _ => {
+                return Err(WireError::new(format!(
+                    "invalid msgpack: unsupported type 0x{b:02x}"
+                )))
+            }
         })
     }
 
@@ -435,12 +455,12 @@ fn write_msgpack_value(value: &WireValue, out: &mut Vec<u8>) {
             let n = *n;
             if n >= -32 {
                 out.push(n as i8 as u8);
-            } else if n >= i8::MIN as i64 {
+            } else if n >= i64::from(i8::MIN) {
                 out.extend_from_slice(&[0xd0, n as i8 as u8]);
-            } else if n >= i16::MIN as i64 {
+            } else if n >= i64::from(i16::MIN) {
                 out.push(0xd1);
                 out.extend_from_slice(&(n as i16).to_be_bytes());
-            } else if n >= i32::MIN as i64 {
+            } else if n >= i64::from(i32::MIN) {
                 out.push(0xd2);
                 out.extend_from_slice(&(n as i32).to_be_bytes());
             } else {

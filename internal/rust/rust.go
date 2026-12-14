@@ -21,9 +21,13 @@ package rust
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/joe-p/algorand-oas3-generator/internal/spec"
@@ -72,6 +76,25 @@ func Generate(sdkDir, algodSpec, indexerSpec string) error {
 	if err != nil {
 		return err
 	}
+	// The scaffold is formatted with the generated files, since rustfmt reads the modules that
+	// lib.rs declares.
+	scaffold := scaffoldFiles(apis)
+	all := map[string]string{}
+	for _, set := range []map[string]string{files, scaffold} {
+		for rel, src := range set {
+			all[rel] = src
+		}
+	}
+	if err := formatRust(all); errors.Is(err, errNoRustfmt) {
+		fmt.Fprintf(os.Stderr, "rustfmt was not found; run cargo fmt in %s\n", sdkDir)
+	} else if err != nil {
+		return err
+	}
+	for _, set := range []map[string]string{files, scaffold} {
+		for rel := range set {
+			set[rel] = all[rel]
+		}
+	}
 
 	for _, path := range generatedPaths() {
 		if err := os.RemoveAll(filepath.Join(sdkDir, filepath.FromSlash(path))); err != nil {
@@ -90,7 +113,7 @@ func Generate(sdkDir, algodSpec, indexerSpec string) error {
 			return err
 		}
 	}
-	for rel, src := range scaffoldFiles(apis) {
+	for rel, src := range scaffold {
 		if _, err := os.Stat(filepath.Join(sdkDir, filepath.FromSlash(rel))); os.IsNotExist(err) {
 			if err := write(rel, src); err != nil {
 				return err
@@ -156,9 +179,23 @@ func generateFiles(apis []*api) (map[string]string, error) {
 			protocol[n] = d
 		}
 	}
+	protocolPublic, protocolPrivate, err := runtimeNames(ProtocolCrate)
+	if err != nil {
+		return nil, err
+	}
+	httpRuntime, _, err := runtimeNames(HTTPCrate)
+	if err != nil {
+		return nil, err
+	}
+	// The protocol crate's models import the runtime from its own runtime module, and the API
+	// crates' from the protocol crate's root, which re-exports it.
+	protocolSources := func(path string) []importSource {
+		return []importSource{{path, protocolPublic}, {path + "::__private", protocolPrivate}}
+	}
 	protocolEq := eqTypes(protocol)
 	for n, d := range protocol {
-		files[ProtocolCrate+"/src/models/"+bareIdent(ident(snake(n)))+".rs"] = modelFile(d, "crate::runtime::*", protocol, protocolEq)
+		files[ProtocolCrate+"/src/models/"+bareIdent(ident(snake(n)))+".rs"] =
+			modelFile(d, declNames(protocol), protocolSources("crate::runtime"), protocolEq)
 	}
 	for _, a := range apis {
 		// An API's models refer to its own declarations and to the protocol models.
@@ -171,14 +208,102 @@ func generateFiles(apis []*api) (map[string]string, error) {
 		}
 		eq := eqTypes(all)
 		dir := apiCrate(a.name) + "/src/"
-		files[dir+"client.rs"] = clientFile(a)
+		// The models module re-exports the protocol models that the API uses.
+		models := declNames(a.decls, a.protocol)
+		runtime := protocolSources(ProtocolLib)
+		files[dir+"client.rs"] = clientFile(a, models, importSource{HTTPLib, httpRuntime}, runtime)
 		for n, d := range a.decls {
-			files[dir+"models/"+bareIdent(ident(snake(n)))+".rs"] = modelFile(d, protocolImport(a), a.decls, eq)
+			files[dir+"models/"+bareIdent(ident(snake(n)))+".rs"] = modelFile(d, models, runtime, eq)
 		}
 		files[dir+"models/mod.rs"] = modelsModule(a.decls, a.protocol)
 	}
 	files[ProtocolCrate+"/src/models/mod.rs"] = modelsModule(protocol, nil)
 	return files, nil
+}
+
+// errNoRustfmt is the error of formatRust when rustfmt is not installed.
+var errNoRustfmt = errors.New("rustfmt not found")
+
+// formatRust formats the Rust files of files, by slash-separated path, in place with rustfmt and
+// its default settings, which cargo fmt applies to the generated workspace too. It fails with
+// errNoRustfmt if rustfmt is not installed.
+func formatRust(files map[string]string) error {
+	rustfmt, err := exec.LookPath("rustfmt")
+	if err != nil {
+		return errNoRustfmt
+	}
+	dir, err := os.MkdirTemp("", "algorand-rustfmt-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	// An empty configuration stops rustfmt from looking for one above the directory.
+	if err := os.WriteFile(filepath.Join(dir, "rustfmt.toml"), nil, 0o644); err != nil {
+		return err
+	}
+	var paths []string
+	for rel, src := range files {
+		if !strings.HasSuffix(rel, ".rs") {
+			continue
+		}
+		path := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			return err
+		}
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	cmd := exec.Command(rustfmt, append([]string{"--edition", "2021"}, paths...)...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("rustfmt: %w\n%s", err, out)
+	}
+	for rel := range files {
+		if !strings.HasSuffix(rel, ".rs") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if err != nil {
+			return err
+		}
+		files[rel] = string(data)
+	}
+	return nil
+}
+
+// runtimeItemRE matches the declaration of a public top-level item of a runtime file.
+var runtimeItemRE = regexp.MustCompile(`(?m)^pub (?:struct|enum|trait|type|const|(?:async )?fn) ([A-Za-z_][A-Za-z0-9_]*)`)
+
+// privateRuntimeFile is the runtime file whose items the runtime's mod.rs re-exports from its
+// hidden __private module rather than from the runtime itself, since they are not part of the
+// public API.
+const privateRuntimeFile = "codegen.rs"
+
+// runtimeNames returns the names of the public items of a crate's runtime, which generated code
+// imports by name: those of the runtime's own path, and those of its __private module.
+func runtimeNames(crate string) (public, private map[string]bool, err error) {
+	entries, err := runtimeFS.ReadDir("runtime/" + crate)
+	if err != nil {
+		return nil, nil, err
+	}
+	public, private = map[string]bool{}, map[string]bool{}
+	for _, e := range entries {
+		data, err := runtimeFS.ReadFile("runtime/" + crate + "/" + e.Name())
+		if err != nil {
+			return nil, nil, err
+		}
+		names := public
+		if e.Name() == privateRuntimeFile {
+			names = private
+		}
+		for _, m := range runtimeItemRE.FindAllStringSubmatch(string(data), -1) {
+			names[m[1]] = true
+		}
+	}
+	return public, private, nil
 }
 
 // scaffoldFiles returns the workspace's manifests and the crates' lib.rs files, which Generate
@@ -204,10 +329,11 @@ func scaffoldFiles(apis []*api) map[string]string {
 	}
 
 	files[ProtocolCrate+"/Cargo.toml"] = manifest(ProtocolCrate,
-		"Algorand's protocol structures in their canonical encoding", "", "")
+		"Algorand's protocol structures in their canonical encoding",
+		"data-encoding = \"2.9\"\nsha2 = \"0.10\"\n", "")
 	files[ProtocolCrate+"/src/lib.rs"] = "//! Algorand's protocol structures, such as blocks and signed transactions, in their\n" +
 		"//! canonical encoding, and the runtime that encodes them as JSON and msgpack.\n\n" +
-		"mod models;\npub mod runtime;\n\npub use models::*;\npub use runtime::*;\n"
+		"mod models;\nmod runtime;\n\npub use models::*;\npub use runtime::*;\n"
 
 	files[HTTPCrate+"/Cargo.toml"] = manifest(HTTPCrate,
 		"The HTTP runtime of the Algorand REST API clients",
@@ -227,7 +353,7 @@ func scaffoldFiles(apis []*api) map[string]string {
 			"pub use " + HTTPLib + ";\npub use " + ProtocolLib + ";\n\n" +
 			"pub use " + HTTPLib + "::{ApiError, BoxFuture, Error, HttpRequest, HttpResponse, HttpTransport, Method, TransportError};\n" +
 			"#[cfg(feature = \"reqwest\")]\npub use " + HTTPLib + "::ReqwestTransport;\n" +
-			"pub use " + ProtocolLib + "::runtime::{\n" +
+			"pub use " + ProtocolLib + "::{\n" +
 			"    Address, BlockHash, ByteString, Bytes, OpenEnum, ParseError, Sha512_256Digest, TransactionId, UnknownValue,\n" +
 			"    Wire, WireError, WireFormat, WireValue,\n};\n\n" +
 			"pub use client::*;\npub use models::*;\n"

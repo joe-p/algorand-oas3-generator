@@ -19,8 +19,16 @@ impl ReqwestTransport {
 
     /// A transport that sends its requests with `client`, configured as the caller needs, such as
     /// with timeouts or a proxy.
-    pub fn with_client(base_url: impl Into<String>, headers: Vec<(String, String)>, client: reqwest::Client) -> Self {
-        ReqwestTransport { base_url: base_url.into(), headers, client }
+    pub fn with_client(
+        base_url: impl Into<String>,
+        headers: Vec<(String, String)>,
+        client: reqwest::Client,
+    ) -> Self {
+        Self {
+            base_url: base_url.into(),
+            headers,
+            client,
+        }
     }
 
     /// The server's base URL.
@@ -31,7 +39,7 @@ impl ReqwestTransport {
 
 impl HttpTransport for ReqwestTransport {
     fn send(&self, request: HttpRequest) -> BoxFuture<'_, Result<HttpResponse, TransportError>> {
-        std::boxed::Box::pin(async move {
+        Box::pin(async move {
             let method = reqwest::Method::from_bytes(request.method.as_str().as_bytes())?;
             let mut builder = self.client.request(method, request.url(&self.base_url));
             for (name, value) in self.headers.iter().chain(&request.headers) {
@@ -45,10 +53,16 @@ impl HttpTransport for ReqwestTransport {
             let headers = response
                 .headers()
                 .iter()
-                .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned())))
+                .filter_map(|(name, value)| {
+                    Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
+                })
                 .collect();
             let body = response.bytes().await?.to_vec();
-            Ok(HttpResponse { status, headers, body })
+            Ok(HttpResponse {
+                status,
+                headers,
+                body,
+            })
         })
     }
 }

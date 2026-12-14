@@ -1,6 +1,7 @@
 package rust
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -58,6 +59,9 @@ func TestDocComment(t *testing.T) {
 		"see [the docs](https://x)": "/// see [the docs](https://x)\n",
 		"code:\n\n    let x = 1;":   "/// code:\n///\n///    let x = 1;\n",
 		"```\nfoo[0]\n```\nafter":   "/// ```text\n/// foo[0]\n/// ```\n/// after\n",
+		"* a\n*  b  - c":            "/// * a\n/// * b  - c\n",
+		"Returns the account's status, balance, and spendable amounts at the round. Use it to poll e.g. Rewards.":    "/// Returns the account's status, balance, and spendable amounts at the round.\n///\n/// Use it to poll e.g. Rewards.\n",
+		"Returns the status of the account (e.g. Online or Offline), with its balance and the round it was read at.": "/// Returns the status of the account (e.g. Online or Offline), with its balance and the round it was read at.\n",
 	} {
 		if got := docComment(in, ""); got != want {
 			t.Errorf("docComment(%q) = %q, want %q", in, got, want)
@@ -80,6 +84,11 @@ func TestSnapshot(t *testing.T) {
 	}
 	for rel, src := range scaffoldFiles(apis) {
 		files[rel] = src
+	}
+	if err := formatRust(files); errors.Is(err, errNoRustfmt) {
+		t.Skip("the snapshot is formatted with rustfmt, which is not installed")
+	} else if err != nil {
+		t.Fatal(err)
 	}
 	snapshot.Check(t, "sources", files)
 }
@@ -156,7 +165,7 @@ func TestRustBuild(t *testing.T) {
 		"Cargo.toml": updated,
 		testCrate + "/Cargo.toml": "[package]\nname = \"" + testCrate + "\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n\n" +
 			"[dev-dependencies]\n" + strings.Join(deps, "\n") + "\n",
-		testCrate + "/src/lib.rs": "",
+		testCrate + "/src/lib.rs": "//! The tests of the generated crates are in tests/.\n",
 	}
 	src, err := os.ReadFile(filepath.Join("testdata", "tests", "algorand_client.rs"))
 	if err != nil {
@@ -185,6 +194,12 @@ func TestRustBuild(t *testing.T) {
 		t.Fatalf("cargo test: %v\n%s", err, out)
 	}
 	t.Logf("%s", out)
+
+	// The generated code is formatted as cargo fmt formats it.
+	out, err = cargo("fmt", "--all", "--check")
+	if err != nil {
+		t.Fatalf("cargo fmt --check: %v\n%s", err, out)
+	}
 
 	out, err = cargo("check", "--workspace", "--features", apiCrate("algod")+"/reqwest,"+apiCrate("indexer")+"/reqwest")
 	if err != nil {

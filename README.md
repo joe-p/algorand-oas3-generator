@@ -127,12 +127,13 @@ document itself (`model.go`) instead of using `spec.API`:
   and `asset-id` both become `asset_id`, and `KVMods` becomes `kv_mods`.
   Keywords become raw identifiers (`r#type`). Inline objects are top-level
   types named after their owner, since Rust has no nested types
-  (`GenesisAllocationState`). Types keep their spec names, so algod's `Box`
-  schema is `algorand_algod::Box`; it shadows std's `Box` under a glob import,
-  and the generated code writes `std::boxed::Box` in full. Names the generated
-  code relies on, such as `Result`, `String`, `Error`, and the runtime's
-  types, are reserved (`reservedNames`), as is `Type`, which is too vague for
-  a crate's top level.
+  (`GenesisAllocationState`). Types keep their spec names, except algod's
+  `Box` schema, which is `AppBox` so that it does not shadow std's `Box`
+  (`typeRenames`). Names the generated code relies on, such as `Result`,
+  `String`, `Error`, and the runtime's types, are reserved (`reservedNames`),
+  as is `Type`, which is too vague for a crate's top level. Operations drop a
+  leading `get`, as Rust methods do: `getBlock` is `AlgodClient::block`, with
+  `BlockParams`.
 - **Protocol structures**: `Block`, `BlockCertificate`, `LedgerStateDelta`,
   `SignedTransaction`, and every schema they reference are generated as full
   models rather than opaque values. They follow Algorand's canonical encoding:
@@ -161,9 +162,12 @@ document itself (`model.go`) instead of using `spec.API`:
   `algorand-algod`, so a name cannot mean different types in the two crates.
   Each API crate re-exports `algorand-http` and `algorand-protocol`, so
   `use algorand_algod::*` is enough to call the client. `algorand-indexer`
-  re-exports only the protocol runtime (`algorand_protocol::runtime`), not its
-  models: indexer's own `Transaction` would otherwise make the glob imports
-  ambiguous.
+  re-exports only the protocol runtime's types (such as `Address` and
+  `WireValue`), not the protocol models: indexer's own `Transaction` would
+  otherwise make that glob import ambiguous. `algorand-protocol` has one path
+  for each public item, its root: its `runtime` module is private. The
+  generated files themselves import each item they use by name (`useDecls`),
+  with no glob imports.
 - **Fields**: every type implements `Default`, which is the zero value of a
   canonical field, so a model is built with
   `PaymentTxnFields { amount: 5, ..Default::default() }`. Optional fields are
@@ -181,10 +185,13 @@ document itself (`model.go`) instead of using `spec.API`:
   canonically.
 - **Enums** accept values they do not list. They are Rust enums with a variant
   per value and `Unknown` holding any other, so that they can be matched:
-  `TransactionType::Payment` or `TransactionType::Unknown(String)`, and
-  `OnCompletion::NoOp` or `OnCompletion::Unknown(u64)`. `new` gives a value's
-  variant (`TransactionType::new("pay")` is `Payment`), and `as_str` or
-  `value` the encoded value. Variants are named after the enum's
+  `TransactionType::Payment` or `TransactionType::Unknown(_)`, and
+  `OnCompletion::NoOp` or `OnCompletion::Unknown(_)`, where `Unknown` holds an
+  `UnknownValue`, which never holds a listed value. `From` and `str::parse`
+  give a value's variant (`TransactionType::from("pay")` is `Payment`), and
+  `as_str` or `value` the encoded value, by which values are ordered. Enums
+  are `#[non_exhaustive]`, so that a value added to the spec is not a breaking
+  change. Variants are named after the enum's
   `x-enum-varnames` (required for an integer enum, whose `Display` uses them),
   else after the values (`ResourceRefType::Address` for `"d"`, `TxType::Pay`
   for `"pay"`), and documented by `x-enum-descriptions`. The zero value, an
@@ -237,21 +244,34 @@ document itself (`model.go`) instead of using `spec.API`:
   `ReqwestTransport` and the clients add `new(base_url, token)`.
 - **Docs**: rustdoc compiles indented and fenced code blocks as doctests and
   reads `[x]` as a link, so `docComment` limits indentation, marks fences as
-  `text`, and escapes brackets that are not markdown links.
+  `text`, and escapes brackets that are not markdown links. A long first
+  paragraph is split after its first sentence, since rustdoc uses the first
+  paragraph as the item's summary. Client methods document their arguments and
+  errors under `# Arguments` and `# Errors`.
+- **Formatting**: the generated files are formatted with `rustfmt` and its
+  default settings, as `cargo fmt` formats them. Without `rustfmt` on the
+  `PATH`, `Generate` writes them unformatted and says to run `cargo fmt`.
 
-The crates have no dependencies but each other, and `reqwest` behind the
-feature. SHA-512/256, base32, and base64 are hand-written in the runtime,
-which is copied from `internal/rust/runtime`, one directory per crate: JSON
+The crates depend on each other, on `sha2` and `data-encoding` for
+SHA-512/256, base32, and base64, and on `reqwest` behind the feature. The
+runtime is copied from `internal/rust/runtime`, one directory per crate: JSON
 and msgpack coding, `Address`, `BlockHash`, `Sha512_256Digest`, `Bytes`, and
 `ByteString` go into `algorand-protocol`, and HTTP into `algorand-http`. The
 runtime covers only what the models need to decode and encode exactly.
 Behaviour that consensus defines over the models, such as transaction and
 group IDs, the bytes each kind of signature is made over, restoring the
 genesis ID and hash of a block's transactions, and merging multisig
-signatures, belongs in the SDK built on these crates. `sha512_256` is public,
-because the SDK needs it for them. The Rust tests still check transaction IDs
-and block hashes from go-algorand, computed in the tests, because they show
-that the canonical encoding is byte-exact.
+signatures, belongs in the SDK built on these crates, which hashes with
+`Sha512_256Digest::hash`. `WireValue` and every `Wire` type decode and encode
+with the same pair of methods, `decode(data, format)` and `encode(format)`.
+The items that only generated code uses are not part of the documented API:
+`WireObject`, `WireObjectBuilder`, and `QueryValue`, in the protocol
+runtime's `codegen.rs`, are re-exported from the `#[doc(hidden)]` module
+`algorand_protocol::__private`, and `QueryItems`, `path_component`,
+`send_request`, and `decode_response` are `#[doc(hidden)]` in
+`algorand-http`. The Rust tests still check transaction IDs and block hashes
+from go-algorand, computed in the tests, because they show that the canonical
+encoding is byte-exact.
 
 The generator replaces `src/runtime` and `src/models` in `algorand-protocol`,
 `src/runtime` in `algorand-http`, and `src/models` and `src/client.rs` in each
@@ -310,7 +330,8 @@ indexer specs in `sources/` (`algod.oas3.yml` and `indexer.oas2.json`) and
 compares it with the package's `testdata/snapshot`. The snapshots are this
 generator's own reviewed output, not code from the SDKs, so the tests catch
 unintended output changes rather than proving SDK compatibility. The
-TypeScript snapshot is not run through prettier. The Rust snapshot is the
+TypeScript snapshot is not run through prettier. The Rust snapshot is run
+through `rustfmt`, and its `TestSnapshot` is skipped without it. It is the
 whole workspace that Generate writes into an empty directory, runtime and
 manifests included, so it builds as is: `cargo test` or `cargo doc` in
 `internal/rust/testdata/snapshot` works, and its `target` and `Cargo.lock`
@@ -336,7 +357,7 @@ drops `x-go-name` and the msgpack media types.
 
 `TestRustBuild` generates the Rust workspace from the specs in `sources/`,
 adds a crate with the tests in `internal/rust/testdata/tests`, and runs
-`cargo test` with warnings as errors. It then checks the crates with the
+`cargo test` with warnings as errors and `cargo fmt --check`. It then checks the crates with the
 `reqwest` feature, which needs reqwest from the network or the cargo cache.
 It needs a Rust toolchain, so it runs only when asked:
 

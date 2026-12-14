@@ -3,7 +3,11 @@
 use std::fmt;
 use std::str::FromStr;
 
-use super::wire::{QueryValue, Wire, WireContext, WireError, WireFormat, WireKey, WireValue};
+use data_encoding::{BASE32_NOPAD, BASE64};
+use sha2::{Digest, Sha512_256};
+
+use super::codegen::QueryValue;
+use super::wire::{Wire, WireContext, WireError, WireFormat, WireKey, WireValue};
 
 /// An error parsing an address, a block hash, or a digest from a string or from bytes of the
 /// wrong length.
@@ -14,7 +18,9 @@ pub struct ParseError {
 
 impl ParseError {
     fn new(message: impl Into<String>) -> Self {
-        ParseError { message: message.into() }
+        Self {
+            message: message.into(),
+        }
     }
 }
 
@@ -28,7 +34,7 @@ impl std::error::Error for ParseError {}
 
 impl From<ParseError> for WireError {
     fn from(e: ParseError) -> Self {
-        WireError::new(e.message)
+        Self::new(e.message)
     }
 }
 
@@ -59,9 +65,9 @@ macro_rules! bytes32 {
             type Error = ParseError;
 
             fn try_from(bytes: &[u8]) -> Result<Self, ParseError> {
-                let bytes: [u8; 32] = bytes
-                    .try_into()
-                    .map_err(|_| ParseError::new(format!("{} has 32 bytes, got {}", $what, bytes.len())))?;
+                let bytes: [u8; 32] = bytes.try_into().map_err(|_| {
+                    ParseError::new(format!("{} has 32 bytes, got {}", $what, bytes.len()))
+                })?;
                 Ok($t(bytes))
             }
         }
@@ -100,7 +106,7 @@ impl fmt::Display for ByteString {
 impl fmt::Debug for ByteString {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.as_str() {
-            Some(s) => write!(f, "ByteString({:?})", s),
+            Some(s) => write!(f, "ByteString({s:?})"),
             None => write!(f, "ByteString({:?})", self.0),
         }
     }
@@ -108,33 +114,33 @@ impl fmt::Debug for ByteString {
 
 impl From<&str> for ByteString {
     fn from(s: &str) -> Self {
-        ByteString(s.as_bytes().to_vec())
+        Self(s.as_bytes().to_vec())
     }
 }
 
 impl From<String> for ByteString {
     fn from(s: String) -> Self {
-        ByteString(s.into_bytes())
+        Self(s.into_bytes())
     }
 }
 
 impl From<Vec<u8>> for ByteString {
     fn from(v: Vec<u8>) -> Self {
-        ByteString(v)
+        Self(v)
     }
 }
 
 impl From<&[u8]> for ByteString {
     fn from(v: &[u8]) -> Self {
-        ByteString(v.to_vec())
+        Self(v.to_vec())
     }
 }
 
 impl Wire for ByteString {
     fn from_wire(value: &WireValue, _: WireContext) -> Result<Self, WireError> {
         match value {
-            WireValue::String(s) => Ok(ByteString(s.as_bytes().to_vec())),
-            WireValue::BinaryString(d) | WireValue::Bytes(d) => Ok(ByteString(d.clone())),
+            WireValue::String(s) => Ok(Self(s.as_bytes().to_vec())),
+            WireValue::BinaryString(d) | WireValue::Bytes(d) => Ok(Self(d.clone())),
             _ => Err(value.mismatch("a string")),
         }
     }
@@ -159,16 +165,99 @@ impl WireKey for ByteString {
     }
 }
 
+/// A byte array: msgpack bin, and a base64 string in JSON and in a query.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Bytes(pub Vec<u8>);
+
+impl std::ops::Deref for Bytes {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Bytes {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
+}
+
+impl AsRef<[u8]> for Bytes {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl From<Vec<u8>> for Bytes {
+    fn from(v: Vec<u8>) -> Self {
+        Self(v)
+    }
+}
+
+impl From<&[u8]> for Bytes {
+    fn from(v: &[u8]) -> Self {
+        Self(v.to_vec())
+    }
+}
+
+impl<const N: usize> From<[u8; N]> for Bytes {
+    fn from(v: [u8; N]) -> Self {
+        Self(v.to_vec())
+    }
+}
+
+impl From<Bytes> for Vec<u8> {
+    fn from(b: Bytes) -> Self {
+        b.0
+    }
+}
+
+impl Wire for Bytes {
+    fn from_wire(value: &WireValue, _: WireContext) -> Result<Self, WireError> {
+        match value {
+            WireValue::Bytes(d) | WireValue::BinaryString(d) => Ok(Self(d.clone())),
+            WireValue::String(s) => base64_decode(s)
+                .map(Bytes)
+                .ok_or_else(|| WireError::new("invalid base64 string")),
+            _ => Err(value.mismatch("bytes")),
+        }
+    }
+    fn to_wire(&self, ctx: WireContext) -> WireValue {
+        match ctx.format {
+            WireFormat::Json => WireValue::String(base64_encode(&self.0)),
+            WireFormat::Msgpack => WireValue::Bytes(self.0.clone()),
+        }
+    }
+    fn is_wire_zero(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl WireKey for Bytes {
+    fn from_wire_key(key: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
+        Self::from_wire(key, ctx)
+    }
+    fn to_wire_key(&self, ctx: WireContext) -> WireValue {
+        self.to_wire(ctx)
+    }
+}
+
+impl QueryValue for Bytes {
+    fn query_string(&self) -> String {
+        base64_encode(&self.0)
+    }
+}
+
 /// An Algorand address: a 32-byte public key, written as base32 with a 4-byte checksum.
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Address(pub [u8; 32]);
 
 impl Address {
     /// The address whose public key is all zeros.
-    pub const ZERO: Address = Address([0; 32]);
+    pub const ZERO: Self = Self([0; 32]);
 
     fn checksum(key: &[u8; 32]) -> [u8; 4] {
-        let hash = sha512_256(key);
+        let hash = Sha512_256Digest::hash(key).0;
         [hash[28], hash[29], hash[30], hash[31]]
     }
 }
@@ -180,11 +269,11 @@ impl FromStr for Address {
     fn from_str(s: &str) -> Result<Self, ParseError> {
         let decoded = match base32_decode(s) {
             Some(d) if s.len() == 58 && d.len() == 36 => d,
-            _ => return Err(ParseError::new(format!("invalid address {}", s))),
+            _ => return Err(ParseError::new(format!("invalid address {s}"))),
         };
-        let address = Address::try_from(&decoded[..32])?;
-        if Address::checksum(&address.0) != decoded[32..] {
-            return Err(ParseError::new(format!("invalid address checksum {}", s)));
+        let address = Self::try_from(&decoded[..32])?;
+        if Self::checksum(&address.0) != decoded[32..] {
+            return Err(ParseError::new(format!("invalid address checksum {s}")));
         }
         Ok(address)
     }
@@ -195,14 +284,14 @@ bytes32!(Address, "an address public key");
 impl fmt::Display for Address {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut bytes = self.0.to_vec();
-        bytes.extend_from_slice(&Address::checksum(&self.0));
+        bytes.extend_from_slice(&Self::checksum(&self.0));
         f.write_str(&base32_encode(&bytes))
     }
 }
 
 impl fmt::Debug for Address {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Address({})", self)
+        write!(f, "Address({self})")
     }
 }
 
@@ -210,7 +299,7 @@ impl Wire for Address {
     fn from_wire(value: &WireValue, _: WireContext) -> Result<Self, WireError> {
         match value {
             WireValue::String(s) => Ok(s.parse()?),
-            WireValue::Bytes(d) | WireValue::BinaryString(d) => Ok(Address::try_from(d.as_slice())?),
+            WireValue::Bytes(d) | WireValue::BinaryString(d) => Ok(Self::try_from(d.as_slice())?),
             _ => Err(value.mismatch("an address")),
         }
     }
@@ -224,7 +313,7 @@ impl Wire for Address {
         }
     }
     fn is_wire_zero(&self) -> bool {
-        *self == Address::ZERO
+        *self == Self::ZERO
     }
 }
 
@@ -249,7 +338,7 @@ pub struct BlockHash(pub [u8; 32]);
 
 impl BlockHash {
     /// The hash whose bytes are all zero, which genesis blocks have as their previous hash.
-    pub const ZERO: BlockHash = BlockHash([0; 32]);
+    pub const ZERO: Self = Self([0; 32]);
 }
 
 bytes32!(BlockHash, "a block hash");
@@ -260,8 +349,8 @@ impl FromStr for BlockHash {
 
     fn from_str(s: &str) -> Result<Self, ParseError> {
         match s.strip_prefix("blk-").and_then(base32_decode) {
-            Some(d) => BlockHash::try_from(d.as_slice()),
-            None => Err(ParseError::new(format!("invalid block hash {}", s))),
+            Some(d) => Self::try_from(d.as_slice()),
+            None => Err(ParseError::new(format!("invalid block hash {s}"))),
         }
     }
 }
@@ -274,7 +363,7 @@ impl fmt::Display for BlockHash {
 
 impl fmt::Debug for BlockHash {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "BlockHash({})", self)
+        write!(f, "BlockHash({self})")
     }
 }
 
@@ -282,7 +371,7 @@ impl Wire for BlockHash {
     fn from_wire(value: &WireValue, _: WireContext) -> Result<Self, WireError> {
         match value {
             WireValue::String(s) => Ok(s.parse()?),
-            WireValue::Bytes(d) | WireValue::BinaryString(d) => Ok(BlockHash::try_from(d.as_slice())?),
+            WireValue::Bytes(d) | WireValue::BinaryString(d) => Ok(Self::try_from(d.as_slice())?),
             _ => Err(value.mismatch("a block hash")),
         }
     }
@@ -293,13 +382,14 @@ impl Wire for BlockHash {
         }
     }
     fn is_wire_zero(&self) -> bool {
-        *self == BlockHash::ZERO
+        *self == Self::ZERO
     }
 }
 
-/// A SHA-512/256 digest, such as a transaction ID, a group ID, or a genesis hash: 32 bytes in
-/// msgpack, and base64 in JSON. It displays as base32 without padding, the form in which
-/// transaction IDs are written and in which path and query parameters take it.
+/// A SHA-512/256 digest, such as a transaction ID, a group ID, or a genesis hash.
+///
+/// It is 32 bytes in msgpack, and base64 in JSON. It displays as base32 without padding, the form
+/// in which transaction IDs are written and in which path and query parameters take it.
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Sha512_256Digest(pub [u8; 32]);
 
@@ -309,11 +399,11 @@ pub type TransactionId = Sha512_256Digest;
 impl Sha512_256Digest {
     /// The digest whose bytes are all zero, which a field holds when it is absent, such as the
     /// group of a transaction that is not in a group.
-    pub const ZERO: Sha512_256Digest = Sha512_256Digest([0; 32]);
+    pub const ZERO: Self = Self([0; 32]);
 
     /// The SHA-512/256 digest of `data`.
     pub fn hash(data: &[u8]) -> Self {
-        Sha512_256Digest(sha512_256(data))
+        Self(Sha512_256::digest(data).into())
     }
 }
 
@@ -325,8 +415,8 @@ impl FromStr for Sha512_256Digest {
 
     fn from_str(s: &str) -> Result<Self, ParseError> {
         match base32_decode(s) {
-            Some(d) if base32_encode(&d) == s => Sha512_256Digest::try_from(d.as_slice()),
-            _ => Err(ParseError::new(format!("invalid digest {}", s))),
+            Some(d) if base32_encode(&d) == s => Self::try_from(d.as_slice()),
+            _ => Err(ParseError::new(format!("invalid digest {s}"))),
         }
     }
 }
@@ -339,20 +429,20 @@ impl fmt::Display for Sha512_256Digest {
 
 impl fmt::Debug for Sha512_256Digest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Sha512_256Digest({})", self)
+        write!(f, "Sha512_256Digest({self})")
     }
 }
 
 impl Wire for Sha512_256Digest {
     fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
-        let bytes = super::wire::Bytes::from_wire(value, ctx)?;
-        Ok(Sha512_256Digest::try_from(&bytes[..])?)
+        let bytes = Bytes::from_wire(value, ctx)?;
+        Ok(Self::try_from(&bytes[..])?)
     }
     fn to_wire(&self, ctx: WireContext) -> WireValue {
-        super::wire::Bytes(self.0.to_vec()).to_wire(ctx)
+        Bytes(self.0.to_vec()).to_wire(ctx)
     }
     fn is_wire_zero(&self) -> bool {
-        *self == Sha512_256Digest::ZERO
+        *self == Self::ZERO
     }
 }
 
@@ -363,164 +453,30 @@ impl QueryValue for Sha512_256Digest {
     }
 }
 
-const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-
 /// RFC 4648 base32 without padding, as Algorand addresses and transaction IDs use it.
-pub fn base32_encode(data: &[u8]) -> String {
-    let mut out = String::with_capacity((data.len() * 8).div_ceil(5));
-    let (mut buffer, mut bits) = (0u32, 0u32);
-    for &byte in data {
-        buffer = (buffer << 8) | byte as u32;
-        bits += 8;
-        while bits >= 5 {
-            out.push(BASE32_ALPHABET[((buffer >> (bits - 5)) & 31) as usize] as char);
-            bits -= 5;
-        }
-        buffer &= (1 << bits) - 1;
-    }
-    if bits > 0 {
-        out.push(BASE32_ALPHABET[((buffer << (5 - bits)) & 31) as usize] as char);
-    }
-    out
+pub(crate) fn base32_encode(data: &[u8]) -> String {
+    BASE32_NOPAD.encode(data)
 }
 
-/// Decodes RFC 4648 base32 without padding, or returns `None` for a character outside the
-/// alphabet.
-pub fn base32_decode(s: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(s.len() * 5 / 8);
-    let (mut buffer, mut bits) = (0u32, 0u32);
-    for c in s.bytes() {
-        let v = BASE32_ALPHABET.iter().position(|&a| a == c)? as u32;
-        buffer = (buffer << 5) | v;
-        bits += 5;
-        if bits >= 8 {
-            out.push((buffer >> (bits - 8)) as u8);
-            bits -= 8;
-        }
-        buffer &= (1 << bits) - 1;
-    }
-    Some(out)
+/// Decodes RFC 4648 base32 without padding, or returns `None` if `s` is not base32.
+pub(crate) fn base32_decode(s: &str) -> Option<Vec<u8>> {
+    BASE32_NOPAD.decode(s.as_bytes()).ok()
 }
-
-const BASE64_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Standard base64 with padding.
-pub fn base64_encode(data: &[u8]) -> String {
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for chunk in data.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (i, &b)| n | (b as u32) << (16 - 8 * i));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(BASE64_ALPHABET[((n >> (18 - 6 * i)) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
+pub(crate) fn base64_encode(data: &[u8]) -> String {
+    BASE64.encode(data)
 }
 
 /// Decodes standard base64, with or without padding, or returns `None` if `s` is not base64.
-pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
-    let s = s.as_bytes();
-    let trimmed = match s {
-        [rest @ .., b'=', b'='] if s.len() & 3 == 0 => rest,
-        [rest @ .., b'='] if s.len() & 3 == 0 => rest,
-        _ => s,
-    };
-    if trimmed.len() % 4 == 1 {
-        return None;
-    }
-    let mut out = Vec::with_capacity(trimmed.len() * 3 / 4);
-    let (mut buffer, mut bits) = (0u32, 0u32);
-    for &c in trimmed {
-        let v = BASE64_ALPHABET.iter().position(|&a| a == c)? as u32;
-        buffer = (buffer << 6) | v;
-        bits += 6;
-        if bits >= 8 {
-            out.push((buffer >> (bits - 8)) as u8);
-            bits -= 8;
-        }
-        buffer &= (1 << bits) - 1;
-    }
-    Some(out)
-}
-
-const SHA512_K: [u64; 80] = [
-    0x428a2f98d728ae22, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc,
-    0x3956c25bf348b538, 0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118,
-    0xd807aa98a3030242, 0x12835b0145706fbe, 0x243185be4ee4b28c, 0x550c7dc3d5ffb4e2,
-    0x72be5d74f27b896f, 0x80deb1fe3b1696b1, 0x9bdc06a725c71235, 0xc19bf174cf692694,
-    0xe49b69c19ef14ad2, 0xefbe4786384f25e3, 0x0fc19dc68b8cd5b5, 0x240ca1cc77ac9c65,
-    0x2de92c6f592b0275, 0x4a7484aa6ea6e483, 0x5cb0a9dcbd41fbd4, 0x76f988da831153b5,
-    0x983e5152ee66dfab, 0xa831c66d2db43210, 0xb00327c898fb213f, 0xbf597fc7beef0ee4,
-    0xc6e00bf33da88fc2, 0xd5a79147930aa725, 0x06ca6351e003826f, 0x142929670a0e6e70,
-    0x27b70a8546d22ffc, 0x2e1b21385c26c926, 0x4d2c6dfc5ac42aed, 0x53380d139d95b3df,
-    0x650a73548baf63de, 0x766a0abb3c77b2a8, 0x81c2c92e47edaee6, 0x92722c851482353b,
-    0xa2bfe8a14cf10364, 0xa81a664bbc423001, 0xc24b8b70d0f89791, 0xc76c51a30654be30,
-    0xd192e819d6ef5218, 0xd69906245565a910, 0xf40e35855771202a, 0x106aa07032bbd1b8,
-    0x19a4c116b8d2d0c8, 0x1e376c085141ab53, 0x2748774cdf8eeb99, 0x34b0bcb5e19b48a8,
-    0x391c0cb3c5c95a63, 0x4ed8aa4ae3418acb, 0x5b9cca4f7763e373, 0x682e6ff3d6b2b8a3,
-    0x748f82ee5defb2fc, 0x78a5636f43172f60, 0x84c87814a1f0ab72, 0x8cc702081a6439ec,
-    0x90befffa23631e28, 0xa4506cebde82bde9, 0xbef9a3f7b2c67915, 0xc67178f2e372532b,
-    0xca273eceea26619c, 0xd186b8c721c0c207, 0xeada7dd6cde0eb1e, 0xf57d4f7fee6ed178,
-    0x06f067aa72176fba, 0x0a637dc5a2c898a6, 0x113f9804bef90dae, 0x1b710b35131c471b,
-    0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc, 0x431d67c49c100d4c,
-    0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817,
-];
-
-const SHA512_256_INITIAL: [u64; 8] = [
-    0x22312194fc2bf72c, 0x9f555fa3c84c64c2, 0x2393b86b6f53b151, 0x963877195940eabd,
-    0x96283ee2a88effe3, 0xbe5e1e2553863992, 0x2b0199fc2c85b8aa, 0x0eb72ddc81c52ca2,
-];
-
-/// SHA-512/256 (FIPS 180-4), which Algorand uses for address checksums, transaction IDs, and
-/// block hashes.
-pub fn sha512_256(data: &[u8]) -> [u8; 32] {
-    let mut message = data.to_vec();
-    let length = (data.len() as u128).wrapping_mul(8);
-    message.push(0x80);
-    while message.len() & 127 != 112 {
-        message.push(0);
-    }
-    message.extend_from_slice(&length.to_be_bytes());
-
-    let mut h = SHA512_256_INITIAL;
-    let mut w = [0u64; 80];
-    for chunk in message.chunks(128) {
-        for (t, word) in chunk.chunks(8).enumerate() {
-            w[t] = u64::from_be_bytes(word.try_into().unwrap());
-        }
-        for t in 16..80 {
-            let s0 = w[t - 15].rotate_right(1) ^ w[t - 15].rotate_right(8) ^ (w[t - 15] >> 7);
-            let s1 = w[t - 2].rotate_right(19) ^ w[t - 2].rotate_right(61) ^ (w[t - 2] >> 6);
-            w[t] = w[t - 16].wrapping_add(s0).wrapping_add(w[t - 7]).wrapping_add(s1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
-        for t in 0..80 {
-            let s1 = e.rotate_right(14) ^ e.rotate_right(18) ^ e.rotate_right(41);
-            let ch = (e & f) ^ (!e & g);
-            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(SHA512_K[t]).wrapping_add(w[t]);
-            let s0 = a.rotate_right(28) ^ a.rotate_right(34) ^ a.rotate_right(39);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(maj);
-            hh = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t1);
-            d = c;
-            c = b;
-            b = a;
-            a = t1.wrapping_add(t2);
-        }
-        for (i, v) in [a, b, c, d, e, f, g, hh].into_iter().enumerate() {
-            h[i] = h[i].wrapping_add(v);
+pub(crate) fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    match s.len() % 4 {
+        0 => BASE64.decode(s.as_bytes()).ok(),
+        1 => None,
+        n => {
+            let mut padded = s.as_bytes().to_vec();
+            padded.resize(s.len() + 4 - n, b'=');
+            BASE64.decode(&padded).ok()
         }
     }
-
-    let mut out = [0u8; 32];
-    for (i, v) in h.iter().take(4).enumerate() {
-        out[i * 8..i * 8 + 8].copy_from_slice(&v.to_be_bytes());
-    }
-    out
 }

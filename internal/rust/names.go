@@ -159,14 +159,62 @@ func enumVariantName(value string) string {
 // not list.
 const unknownVariant = "Unknown"
 
-// docComment formats a description as a /// comment at the given indentation, or returns ""
-// for an empty description. rustdoc runs indented and fenced code blocks as doctests, so lines
-// are indented by at most three spaces and fences are marked as text.
 // listItemRE matches a markdown list item.
 var listItemRE = regexp.MustCompile(`^([-*+]|[0-9]+[.)]) `)
 
+// bulletSpaceRE matches the marker of a bullet list item followed by more than one space, as in
+// "*  Online", which the specs use to align their lists.
+var bulletSpaceRE = regexp.MustCompile(`^( *[-*+])  +`)
+
+// summaryLength is the length beyond which a description's first paragraph is split after its
+// first sentence, so that rustdoc's summary of the item, its first paragraph, stays short.
+const summaryLength = 100
+
+// abbreviations are the words whose period does not end a sentence.
+var abbreviations = map[string]bool{"e.g.": true, "i.e.": true, "etc.": true, "vs.": true, "approx.": true, "ie.": true, "eg.": true}
+
+// splitSummary returns desc with its first sentence as a paragraph of its own, if desc's first
+// paragraph is a single long line of more than one sentence.
+func splitSummary(desc string) string {
+	first, rest, _ := strings.Cut(desc, "\n")
+	if len(first) <= summaryLength || listItemRE.MatchString(first) || strings.HasPrefix(first, "#") ||
+		strings.HasPrefix(first, "```") || (rest != "" && !strings.HasPrefix(rest, "\n")) {
+		return desc
+	}
+	depth, code := 0, false
+	for i := 0; i+2 < len(first); i++ {
+		switch first[i] {
+		case '`':
+			code = !code
+		case '(', '[':
+			depth++
+		case ')', ']':
+			depth--
+		case '.':
+			next := first[i+2]
+			if code || depth != 0 || first[i+1] != ' ' || next < 'A' || next > 'Z' {
+				continue
+			}
+			word := first[strings.LastIndexByte(first[:i], ' ')+1 : i+1]
+			if abbreviations[strings.ToLower(word)] || len(word) <= 2 {
+				continue
+			}
+			split := first[:i+1] + "\n\n" + first[i+2:]
+			if rest != "" {
+				split += "\n" + rest
+			}
+			return split
+		}
+	}
+	return desc
+}
+
+// docComment formats a description as a /// comment at the given indentation, or returns ""
+// for an empty description. rustdoc runs indented and fenced code blocks as doctests, so lines
+// are indented by at most three spaces and fences are marked as text. A long first paragraph is
+// split after its first sentence (splitSummary).
 func docComment(desc, indent string) string {
-	desc = strings.TrimSpace(desc)
+	desc = splitSummary(strings.TrimSpace(desc))
 	if desc == "" {
 		return ""
 	}
@@ -174,6 +222,9 @@ func docComment(desc, indent string) string {
 	inFence, inList := false, false
 	for _, line := range strings.Split(desc, "\n") {
 		line = strings.TrimRight(strings.ReplaceAll(line, "\t", "    "), " ")
+		if !inFence {
+			line = bulletSpaceRE.ReplaceAllString(line, "$1 ")
+		}
 		trimmed := strings.TrimLeft(line, " ")
 		if !inFence {
 			// A line that follows a list without indentation starts a paragraph of its own;

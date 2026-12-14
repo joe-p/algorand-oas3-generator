@@ -4,8 +4,15 @@
 //! encoding hints describe.
 
 mod bytes;
+mod codegen;
 mod encoding;
 mod wire;
 
 pub use bytes::*;
 pub use wire::*;
+
+/// The items that the generated models and clients use. They are not part of the public API.
+#[doc(hidden)]
+pub mod __private {
+    pub use super::codegen::*;
+}

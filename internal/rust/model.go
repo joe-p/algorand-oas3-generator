@@ -1406,10 +1406,16 @@ func (b *builder) operation(path, method string, item, op *spec.Obj) (operation,
 		return operation{}, fmt.Errorf("no operationId")
 	}
 	pascal := upperCamel(opID)
+	// The method and its parameters struct drop a leading "Get", as Rust names do not start with
+	// get_: getBlock is block. The response keeps the operation's name.
+	methodPascal := pascal
+	if rest, ok := strings.CutPrefix(pascal, "Get"); ok && rest != "" && rest[0] >= 'A' && rest[0] <= 'Z' {
+		methodPascal = rest
+	}
 	o := operation{
 		method: strings.ToUpper(method),
 		path:   path,
-		name:   ident(snake(pascal)),
+		name:   ident(snake(methodPascal)),
 		doc:    op.Str("description"),
 	}
 	if o.doc == "" {
@@ -1531,7 +1537,7 @@ func (b *builder) operation(path, method string, item, op *spec.Obj) (operation,
 		if prev, ok := idents[paramsArg]; ok {
 			return o, fmt.Errorf("parameter %s would be named %s, the argument of the optional parameters", prev, paramsArg)
 		}
-		o.paramsStruct = pascal + "Params"
+		o.paramsStruct = methodPascal + "Params"
 		source := "optional parameters of " + opID
 		if prev, ok := b.sources[o.paramsStruct]; ok {
 			return o, fmt.Errorf("%s and %s would both generate %s", prev, source, o.paramsStruct)

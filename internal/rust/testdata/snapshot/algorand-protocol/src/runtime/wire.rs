@@ -5,13 +5,15 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
-use super::bytes::{base64_decode, base64_encode};
+use super::codegen::QueryValue;
 use super::encoding;
 
 /// An encoding that the algod and indexer REST APIs use for request and response bodies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WireFormat {
+    /// JSON, `application/json`.
     Json,
+    /// msgpack, `application/msgpack`.
     Msgpack,
 }
 
@@ -21,78 +23,68 @@ pub enum WireFormat {
 /// Values compare and hash floats by their bits, so that a `WireValue` can be a map key.
 #[derive(Clone, Debug, Default)]
 pub enum WireValue {
+    /// JSON null or msgpack nil.
     #[default]
     Null,
+    /// A boolean.
     Bool(bool),
     /// A signed integer. Decoding produces it only for negative values; a non-negative `Int`
     /// equals, orders, and hashes as the `Uint` of the same value.
     Int(i64),
     /// A non-negative integer.
     Uint(u64),
+    /// A floating-point number.
     Float(f64),
+    /// A string of valid UTF-8.
     String(String),
     /// A msgpack str whose bytes are not valid UTF-8. Algorand encodes Go strings, which may
     /// hold arbitrary bytes, as msgpack str.
     BinaryString(Vec<u8>),
     /// A msgpack bin. JSON has no binary type, so it never produces one.
     Bytes(Vec<u8>),
-    Array(Vec<WireValue>),
-    Map(Vec<(WireValue, WireValue)>),
+    /// An array.
+    Array(Vec<Self>),
+    /// A map, with its entries in order.
+    Map(Vec<(Self, Self)>),
 }
 
 impl WireValue {
     /// An integer: `Int` if it is negative and `Uint` otherwise.
     pub fn integer(n: i64) -> Self {
         if n < 0 {
-            WireValue::Int(n)
+            Self::Int(n)
         } else {
-            WireValue::Uint(n as u64)
+            Self::Uint(n.unsigned_abs())
         }
     }
 
-    /// Decodes a JSON document.
-    pub fn from_json(data: &[u8]) -> Result<Self, WireError> {
-        encoding::read_json(data)
-    }
-
-    /// Decodes a msgpack document.
-    pub fn from_msgpack(data: &[u8]) -> Result<Self, WireError> {
-        encoding::read_msgpack(data)
-    }
-
-    /// Decodes a document in the given format.
-    pub fn parse(data: &[u8], format: WireFormat) -> Result<Self, WireError> {
+    /// Decodes a JSON or msgpack document.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `data` is not a single valid value in `format`.
+    pub fn decode(data: &[u8], format: WireFormat) -> Result<Self, WireError> {
         match format {
-            WireFormat::Json => Self::from_json(data),
-            WireFormat::Msgpack => Self::from_msgpack(data),
+            WireFormat::Json => encoding::read_json(data),
+            WireFormat::Msgpack => encoding::read_msgpack(data),
         }
     }
 
-    /// Encodes the value as JSON.
-    pub fn to_json(&self) -> Vec<u8> {
-        encoding::write_json(self)
-    }
-
-    /// Encodes the value as msgpack, with map entries sorted as Algorand's canonical encoding
-    /// sorts them.
-    pub fn to_msgpack(&self) -> Vec<u8> {
-        encoding::write_msgpack(self)
-    }
-
-    /// Encodes the value in the given format.
-    pub fn serialize(&self, format: WireFormat) -> Vec<u8> {
+    /// Encodes the value as a JSON or msgpack document. In msgpack, map entries are sorted as
+    /// Algorand's canonical encoding sorts them.
+    pub fn encode(&self, format: WireFormat) -> Vec<u8> {
         match format {
-            WireFormat::Json => self.to_json(),
-            WireFormat::Msgpack => self.to_msgpack(),
+            WireFormat::Json => encoding::write_json(self),
+            WireFormat::Msgpack => encoding::write_msgpack(self),
         }
     }
 
     /// The value of a map entry whose key is the string `key`.
-    pub fn get(&self, key: &str) -> Option<&WireValue> {
+    pub fn get(&self, key: &str) -> Option<&Self> {
         match self {
-            WireValue::Map(entries) => entries
+            Self::Map(entries) => entries
                 .iter()
-                .find(|(k, _)| matches!(k, WireValue::String(s) if s == key))
+                .find(|(k, _)| matches!(k, Self::String(s) if s == key))
                 .map(|(_, v)| v),
             _ => None,
         }
@@ -100,57 +92,57 @@ impl WireValue {
 
     /// The entries of a map whose keys are not among `keys`, as a map, kept as they are. A model
     /// keeps the fields it does not know this way, so that it can encode them again.
-    pub fn map_without(&self, keys: &[&str]) -> WireValue {
+    pub fn map_without(&self, keys: &[&str]) -> Self {
         match self {
-            WireValue::Map(entries) => WireValue::Map(
+            Self::Map(entries) => Self::Map(
                 entries
                     .iter()
                     .filter(|(k, _)| key_name(k).is_none_or(|name| !keys.contains(&name.as_str())))
                     .cloned()
                     .collect(),
             ),
-            _ => WireValue::Map(Vec::new()),
+            _ => Self::Map(Vec::new()),
         }
     }
 
     /// Whether the value is null or an empty map, which holds no fields.
     pub fn is_empty_map(&self) -> bool {
         match self {
-            WireValue::Null => true,
-            WireValue::Map(entries) => entries.is_empty(),
+            Self::Null => true,
+            Self::Map(entries) => entries.is_empty(),
             _ => false,
         }
     }
 
     pub(crate) fn kind(&self) -> &'static str {
         match self {
-            WireValue::Null => "null",
-            WireValue::Bool(_) => "a boolean",
-            WireValue::Int(_) | WireValue::Uint(_) => "an integer",
-            WireValue::Float(_) => "a number",
-            WireValue::String(_) | WireValue::BinaryString(_) => "a string",
-            WireValue::Bytes(_) => "bytes",
-            WireValue::Array(_) => "an array",
-            WireValue::Map(_) => "a map",
+            Self::Null => "null",
+            Self::Bool(_) => "a boolean",
+            Self::Int(_) | Self::Uint(_) => "an integer",
+            Self::Float(_) => "a number",
+            Self::String(_) | Self::BinaryString(_) => "a string",
+            Self::Bytes(_) => "bytes",
+            Self::Array(_) => "an array",
+            Self::Map(_) => "a map",
         }
     }
 
     /// The error for a value that is not of the expected kind.
-    pub fn mismatch(&self, expected: &str) -> WireError {
+    pub(crate) fn mismatch(&self, expected: &str) -> WireError {
         WireError::new(format!("expected {}, got {}", expected, self.kind()))
     }
 
     fn rank(&self) -> u8 {
         match self {
-            WireValue::Null => 0,
-            WireValue::Bool(_) => 1,
-            WireValue::Int(_) | WireValue::Uint(_) => 2,
-            WireValue::Float(_) => 4,
-            WireValue::String(_) => 5,
-            WireValue::BinaryString(_) => 6,
-            WireValue::Bytes(_) => 7,
-            WireValue::Array(_) => 8,
-            WireValue::Map(_) => 9,
+            Self::Null => 0,
+            Self::Bool(_) => 1,
+            Self::Int(_) | Self::Uint(_) => 2,
+            Self::Float(_) => 4,
+            Self::String(_) => 5,
+            Self::BinaryString(_) => 6,
+            Self::Bytes(_) => 7,
+            Self::Array(_) => 8,
+            Self::Map(_) => 9,
         }
     }
 }
@@ -158,18 +150,21 @@ impl WireValue {
 impl Ord for WireValue {
     fn cmp(&self, other: &Self) -> Ordering {
         match (self, other) {
-            (WireValue::Null, WireValue::Null) => Ordering::Equal,
-            (WireValue::Bool(a), WireValue::Bool(b)) => a.cmp(b),
-            (WireValue::Int(a), WireValue::Int(b)) => a.cmp(b),
-            (WireValue::Uint(a), WireValue::Uint(b)) => a.cmp(b),
-            (WireValue::Int(a), WireValue::Uint(b)) => u64::try_from(*a).map_or(Ordering::Less, |a| a.cmp(b)),
-            (WireValue::Uint(a), WireValue::Int(b)) => u64::try_from(*b).map_or(Ordering::Greater, |b| a.cmp(&b)),
-            (WireValue::Float(a), WireValue::Float(b)) => a.total_cmp(b),
-            (WireValue::String(a), WireValue::String(b)) => a.cmp(b),
-            (WireValue::BinaryString(a), WireValue::BinaryString(b)) => a.cmp(b),
-            (WireValue::Bytes(a), WireValue::Bytes(b)) => a.cmp(b),
-            (WireValue::Array(a), WireValue::Array(b)) => a.cmp(b),
-            (WireValue::Map(a), WireValue::Map(b)) => a.cmp(b),
+            (Self::Null, Self::Null) => Ordering::Equal,
+            (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
+            (Self::Int(a), Self::Int(b)) => a.cmp(b),
+            (Self::Uint(a), Self::Uint(b)) => a.cmp(b),
+            (Self::Int(a), Self::Uint(b)) => u64::try_from(*a).map_or(Ordering::Less, |a| a.cmp(b)),
+            (Self::Uint(a), Self::Int(b)) => {
+                u64::try_from(*b).map_or(Ordering::Greater, |b| a.cmp(&b))
+            }
+            (Self::Float(a), Self::Float(b)) => a.total_cmp(b),
+            (Self::String(a), Self::String(b)) => a.cmp(b),
+            (Self::BinaryString(a), Self::BinaryString(b)) | (Self::Bytes(a), Self::Bytes(b)) => {
+                a.cmp(b)
+            }
+            (Self::Array(a), Self::Array(b)) => a.cmp(b),
+            (Self::Map(a), Self::Map(b)) => a.cmp(b),
             _ => self.rank().cmp(&other.rank()),
         }
     }
@@ -193,19 +188,19 @@ impl Hash for WireValue {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.rank().hash(state);
         match self {
-            WireValue::Null => {}
-            WireValue::Bool(b) => b.hash(state),
+            Self::Null => {}
+            Self::Bool(b) => b.hash(state),
             // A non-negative Int hashes as the Uint it equals.
-            WireValue::Int(n) => match u64::try_from(*n) {
+            Self::Int(n) => match u64::try_from(*n) {
                 Ok(n) => n.hash(state),
                 Err(_) => n.hash(state),
             },
-            WireValue::Uint(n) => n.hash(state),
-            WireValue::Float(d) => d.to_bits().hash(state),
-            WireValue::String(s) => s.hash(state),
-            WireValue::BinaryString(d) | WireValue::Bytes(d) => d.hash(state),
-            WireValue::Array(a) => a.hash(state),
-            WireValue::Map(m) => m.hash(state),
+            Self::Uint(n) => n.hash(state),
+            Self::Float(d) => d.to_bits().hash(state),
+            Self::String(s) => s.hash(state),
+            Self::BinaryString(d) | Self::Bytes(d) => d.hash(state),
+            Self::Array(a) => a.hash(state),
+            Self::Map(m) => m.hash(state),
         }
     }
 }
@@ -218,8 +213,12 @@ pub struct WireError {
 }
 
 impl WireError {
+    /// An error with `message` and an empty path.
     pub fn new(message: impl Into<String>) -> Self {
-        WireError { message: message.into(), path: Vec::new() }
+        Self {
+            message: message.into(),
+            path: Vec::new(),
+        }
     }
 
     /// What went wrong, without the path.
@@ -262,19 +261,41 @@ pub struct WireContext {
 }
 
 impl WireContext {
+    /// The context for a value of the REST API in `format`.
     pub fn new(format: WireFormat) -> Self {
-        WireContext { format, canonical: false }
+        Self {
+            format,
+            canonical: false,
+        }
     }
 
-    /// The context for the fields of a model.
-    pub fn model(self, canonical: bool) -> Self {
-        WireContext { canonical, ..self }
+    /// The context for the fields of a protocol structure, in its canonical encoding.
+    pub fn protocol_model(self) -> Self {
+        Self {
+            canonical: true,
+            ..self
+        }
+    }
+
+    /// The context for the fields of one of the REST API's own models.
+    pub fn rest_model(self) -> Self {
+        Self {
+            canonical: false,
+            ..self
+        }
     }
 }
 
 /// A type that converts to and from a `WireValue`.
 pub trait Wire: Sized {
+    /// Converts a decoded value.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `value` does not have the shape of `Self`.
     fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError>;
+
+    /// Converts the value to a `WireValue`, ready to encode.
     fn to_wire(&self, ctx: WireContext) -> WireValue;
 
     /// Whether the value is its type's zero value, which Algorand's canonical encoding omits.
@@ -283,167 +304,41 @@ pub trait Wire: Sized {
     }
 
     /// Decodes a value from a JSON or msgpack document.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `data` is not a valid document in `format`, or does not hold a `Self`.
     fn decode(data: &[u8], format: WireFormat) -> Result<Self, WireError> {
-        Self::from_wire(&WireValue::parse(data, format)?, WireContext::new(format))
+        Self::from_wire(&WireValue::decode(data, format)?, WireContext::new(format))
     }
 
     /// Encodes the value as a JSON or msgpack document.
     fn encode(&self, format: WireFormat) -> Vec<u8> {
-        self.to_wire(WireContext::new(format)).serialize(format)
+        self.to_wire(WireContext::new(format)).encode(format)
     }
 }
 
 /// A type that can be the key of a map in a model.
 pub trait WireKey: Sized + Ord {
+    /// Converts a decoded map key.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `key` is not a key of type `Self`.
     fn from_wire_key(key: &WireValue, ctx: WireContext) -> Result<Self, WireError>;
+
+    /// Converts the key to a `WireValue`, ready to encode.
     fn to_wire_key(&self, ctx: WireContext) -> WireValue;
 }
 
 /// The field name of a model's map key: a string, or bytes read as UTF-8.
-fn key_name(key: &WireValue) -> Option<String> {
+pub(crate) fn key_name(key: &WireValue) -> Option<String> {
     match key {
         WireValue::String(s) => Some(s.clone()),
-        WireValue::BinaryString(d) | WireValue::Bytes(d) => Some(String::from_utf8_lossy(d).into_owned()),
+        WireValue::BinaryString(d) | WireValue::Bytes(d) => {
+            Some(String::from_utf8_lossy(d).into_owned())
+        }
         _ => None,
-    }
-}
-
-/// The fields of a model's map, for the model's generated decoder.
-pub struct WireObject<'a> {
-    fields: BTreeMap<String, &'a WireValue>,
-    ctx: WireContext,
-    type_name: &'static str,
-}
-
-impl<'a> WireObject<'a> {
-    pub fn new(value: &'a WireValue, ctx: WireContext, type_name: &'static str) -> Result<Self, WireError> {
-        let WireValue::Map(entries) = value else {
-            return Err(WireError::new(format!("expected a map, got {}", value.kind())).prefixed(type_name));
-        };
-        let mut fields = BTreeMap::new();
-        for (key, v) in entries {
-            let Some(name) = key_name(key) else {
-                return Err(WireError::new(format!("unexpected map key {:?}", key)).prefixed(type_name));
-            };
-            fields.insert(name, v);
-        }
-        Ok(WireObject { fields, ctx, type_name })
-    }
-
-    /// The value of a field that must be present.
-    pub fn required<T: Wire>(&self, key: &str) -> Result<T, WireError> {
-        self.optional(key)?
-            .ok_or_else(|| WireError::new("missing required field").prefixed(key).prefixed(self.type_name))
-    }
-
-    /// The value of a field, or `None` if the field is absent or null.
-    pub fn optional<T: Wire>(&self, key: &str) -> Result<Option<T>, WireError> {
-        match self.fields.get(key) {
-            None | Some(WireValue::Null) => Ok(None),
-            Some(v) => T::from_wire(v, self.ctx)
-                .map(Some)
-                .map_err(|e| e.prefixed(key).prefixed(self.type_name)),
-        }
-    }
-
-    /// The value of a field of a protocol structure, or its zero value if the field is absent.
-    pub fn or_zero<T: Wire + Default>(&self, key: &str) -> Result<T, WireError> {
-        Ok(self.optional(key)?.unwrap_or_default())
-    }
-
-    /// Checks that a field of a protocol structure that the structure's case `case` does not use
-    /// is absent or holds its zero value.
-    pub fn unused<T: Wire + Default>(&self, key: &str, case: &str) -> Result<(), WireError> {
-        let value: T = self.or_zero(key)?;
-        if value.is_wire_zero() {
-            return Ok(());
-        }
-        Err(WireError::new(format!("not used by {}", case)).prefixed(key).prefixed(self.type_name))
-    }
-
-    /// Checks that the fields of the embedded structure `part`, decoded from this map, `value`,
-    /// all hold their zero values, since the structure's case `case` does not use them.
-    pub fn unused_embedded<T: Wire>(
-        &self,
-        value: &WireValue,
-        ctx: WireContext,
-        part: &str,
-        case: &str,
-    ) -> Result<(), WireError> {
-        if T::from_wire(value, ctx)?.is_wire_zero() {
-            return Ok(());
-        }
-        Err(WireError::new(format!("{} fields are not used by {}", part, case)).prefixed(self.type_name))
-    }
-
-    /// Decodes a field of a protocol structure that belongs to a set of which at most one may be
-    /// set, such as a signed transaction's signatures. Unless the field is absent or holds its
-    /// zero value, it is stored in `slot` as `variant`; if another field of the set named `group`
-    /// is already there, that is an error.
-    pub fn exclusive<T: Wire + Default, E>(
-        &self,
-        slot: &mut Option<E>,
-        group: &str,
-        key: &str,
-        variant: fn(T) -> E,
-    ) -> Result<(), WireError> {
-        let value: T = self.or_zero(key)?;
-        if value.is_wire_zero() {
-            return Ok(());
-        }
-        if slot.is_some() {
-            let message = format!("only one {} field may be set", group);
-            return Err(WireError::new(message).prefixed(key).prefixed(self.type_name));
-        }
-        *slot = Some(variant(value));
-        Ok(())
-    }
-}
-
-/// Builds a model's map, for the model's generated encoder.
-pub struct WireObjectBuilder {
-    entries: Vec<(WireValue, WireValue)>,
-    ctx: WireContext,
-}
-
-impl WireObjectBuilder {
-    pub fn new(ctx: WireContext) -> Self {
-        WireObjectBuilder { entries: Vec::new(), ctx }
-    }
-
-    pub fn set<T: Wire>(&mut self, key: &str, value: &T) {
-        self.entries.push((WireValue::String(key.to_owned()), value.to_wire(self.ctx)));
-    }
-
-    pub fn set_if_present<T: Wire>(&mut self, key: &str, value: &Option<T>) {
-        if let Some(v) = value {
-            self.set(key, v);
-        }
-    }
-
-    /// Sets a field unless it holds its zero value, as Algorand's canonical encoding does.
-    pub fn set_if_non_zero<T: Wire>(&mut self, key: &str, value: &T) {
-        if !value.is_wire_zero() {
-            self.set(key, value);
-        }
-    }
-
-    /// Adds the fields of an embedded model to this map, as Go encodes an embedded struct.
-    pub fn embed<T: Wire>(&mut self, value: &T) {
-        if let WireValue::Map(fields) = value.to_wire(self.ctx) {
-            self.entries.extend(fields);
-        }
-    }
-
-    /// Adds the entries of `raw`, a map of fields kept as they were decoded, as they are.
-    pub fn extend_raw(&mut self, raw: &WireValue) {
-        if let WireValue::Map(entries) = raw {
-            self.entries.extend(entries.iter().cloned());
-        }
-    }
-
-    pub fn finish(self) -> WireValue {
-        WireValue::Map(self.entries)
     }
 }
 
@@ -468,12 +363,12 @@ impl<E: OpenEnum> UnknownValue<E> {
     pub fn new(raw: E::Raw) -> Result<Self, E> {
         match E::listed(&raw) {
             Some(case) => Err(case),
-            None => Ok(UnknownValue(raw)),
+            None => Ok(Self(raw)),
         }
     }
 
     /// The value.
-    pub fn get(&self) -> &E::Raw {
+    pub const fn get(&self) -> &E::Raw {
         &self.0
     }
 
@@ -485,19 +380,12 @@ impl<E: OpenEnum> UnknownValue<E> {
 
 // These are written out, rather than derived, so that they require the traits of E::Raw, not of E.
 
-impl<E: OpenEnum> std::ops::Deref for UnknownValue<E> {
-    type Target = E::Raw;
-    fn deref(&self) -> &E::Raw {
-        &self.0
-    }
-}
-
 impl<E: OpenEnum> Clone for UnknownValue<E>
 where
     E::Raw: Clone,
 {
     fn clone(&self) -> Self {
-        UnknownValue(self.0.clone())
+        Self(self.0.clone())
     }
 }
 
@@ -559,54 +447,6 @@ where
     }
 }
 
-/// A value that can be a query or path parameter.
-pub trait QueryValue {
-    fn query_string(&self) -> String;
-}
-
-impl<T: QueryValue + ?Sized> QueryValue for &T {
-    fn query_string(&self) -> String {
-        (**self).query_string()
-    }
-}
-
-impl QueryValue for str {
-    fn query_string(&self) -> String {
-        self.to_owned()
-    }
-}
-
-impl QueryValue for String {
-    fn query_string(&self) -> String {
-        self.clone()
-    }
-}
-
-impl QueryValue for bool {
-    fn query_string(&self) -> String {
-        self.to_string()
-    }
-}
-
-impl QueryValue for f64 {
-    fn query_string(&self) -> String {
-        self.to_string()
-    }
-}
-
-/// Arrays are comma-separated.
-impl<T: QueryValue> QueryValue for [T] {
-    fn query_string(&self) -> String {
-        self.iter().map(QueryValue::query_string).collect::<Vec<_>>().join(",")
-    }
-}
-
-impl<T: QueryValue> QueryValue for Vec<T> {
-    fn query_string(&self) -> String {
-        self.as_slice().query_string()
-    }
-}
-
 // MARK: Conversions of the standard types
 
 impl Wire for WireValue {
@@ -617,7 +457,7 @@ impl Wire for WireValue {
         self.clone()
     }
     fn is_wire_zero(&self) -> bool {
-        matches!(self, WireValue::Null)
+        matches!(self, Self::Null)
     }
 }
 
@@ -674,8 +514,10 @@ impl WireKey for String {
     }
 }
 
+/// The conversions of integer types. `$to_wire` converts a value of the type to a `WireValue`
+/// without loss.
 macro_rules! wire_integer {
-    ($($t:ty),*) => {$(
+    ($($t:ty => $to_wire:expr),* $(,)?) => {$(
         impl Wire for $t {
             fn from_wire(value: &WireValue, _: WireContext) -> Result<Self, WireError> {
                 let v = match value {
@@ -683,17 +525,18 @@ macro_rules! wire_integer {
                     WireValue::Int(n) => <$t>::try_from(*n).ok(),
                     // A float that is an exact integer in range.
                     // `MAX as f64` rounds up to a power of two, so the upper bound is exclusive.
+                    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_lossless)]
                     WireValue::Float(d) => {
                         let in_range = *d >= <$t>::MIN as f64 && *d < <$t>::MAX as f64 + 1.0;
                         if in_range && d.fract() == 0.0 { Some(*d as $t) } else { None }
                     }
                     _ => return Err(value.mismatch("an integer")),
                 };
-                v.ok_or_else(|| WireError::new(format!("{:?} is out of range for {}", value, stringify!($t))))
+                v.ok_or_else(|| WireError::new(format!("{value:?} is out of range for {}", stringify!($t))))
             }
-            #[allow(unused_comparisons)]
             fn to_wire(&self, _: WireContext) -> WireValue {
-                if *self < 0 { WireValue::Int(*self as i64) } else { WireValue::Uint(*self as u64) }
+                let to_wire: fn($t) -> WireValue = $to_wire;
+                to_wire(*self)
             }
             fn is_wire_zero(&self) -> bool {
                 *self == 0
@@ -706,7 +549,7 @@ macro_rules! wire_integer {
                 match key {
                     WireValue::String(s) => s
                         .parse()
-                        .map_err(|_| WireError::new(format!("{} is not a {} map key", s, stringify!($t)))),
+                        .map_err(|_| WireError::new(format!("{s} is not a {} map key", stringify!($t)))),
                     _ => Self::from_wire(key, ctx),
                 }
             }
@@ -726,14 +569,24 @@ macro_rules! wire_integer {
     )*};
 }
 
-wire_integer!(u8, u16, u32, u64, i32, i64);
+wire_integer!(
+    u8 => |n| WireValue::Uint(u64::from(n)),
+    u16 => |n| WireValue::Uint(u64::from(n)),
+    u32 => |n| WireValue::Uint(u64::from(n)),
+    u64 => WireValue::Uint,
+    i32 => |n| WireValue::integer(i64::from(n)),
+    i64 => WireValue::integer,
+);
 
 impl Wire for f64 {
     fn from_wire(value: &WireValue, _: WireContext) -> Result<Self, WireError> {
         match value {
             WireValue::Float(d) => Ok(*d),
-            WireValue::Uint(n) => Ok(*n as f64),
-            WireValue::Int(n) => Ok(*n as f64),
+            // Integers beyond 2^53 round to the nearest float, as they do in JSON.
+            #[allow(clippy::cast_precision_loss)]
+            WireValue::Uint(n) => Ok(*n as Self),
+            #[allow(clippy::cast_precision_loss)]
+            WireValue::Int(n) => Ok(*n as Self),
             _ => Err(value.mismatch("a number")),
         }
     }
@@ -745,87 +598,6 @@ impl Wire for f64 {
     }
 }
 
-/// A byte array: msgpack bin, and a base64 string in JSON and in a query.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Bytes(pub Vec<u8>);
-
-impl std::ops::Deref for Bytes {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] {
-        &self.0
-    }
-}
-
-impl std::ops::DerefMut for Bytes {
-    fn deref_mut(&mut self) -> &mut [u8] {
-        &mut self.0
-    }
-}
-
-impl AsRef<[u8]> for Bytes {
-    fn as_ref(&self) -> &[u8] {
-        &self.0
-    }
-}
-
-impl From<Vec<u8>> for Bytes {
-    fn from(v: Vec<u8>) -> Self {
-        Bytes(v)
-    }
-}
-
-impl From<&[u8]> for Bytes {
-    fn from(v: &[u8]) -> Self {
-        Bytes(v.to_vec())
-    }
-}
-
-impl<const N: usize> From<[u8; N]> for Bytes {
-    fn from(v: [u8; N]) -> Self {
-        Bytes(v.to_vec())
-    }
-}
-
-impl From<Bytes> for Vec<u8> {
-    fn from(b: Bytes) -> Self {
-        b.0
-    }
-}
-
-impl Wire for Bytes {
-    fn from_wire(value: &WireValue, _: WireContext) -> Result<Self, WireError> {
-        match value {
-            WireValue::Bytes(d) | WireValue::BinaryString(d) => Ok(Bytes(d.clone())),
-            WireValue::String(s) => base64_decode(s).map(Bytes).ok_or_else(|| WireError::new("invalid base64 string")),
-            _ => Err(value.mismatch("bytes")),
-        }
-    }
-    fn to_wire(&self, ctx: WireContext) -> WireValue {
-        match ctx.format {
-            WireFormat::Json => WireValue::String(base64_encode(&self.0)),
-            WireFormat::Msgpack => WireValue::Bytes(self.0.clone()),
-        }
-    }
-    fn is_wire_zero(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-impl WireKey for Bytes {
-    fn from_wire_key(key: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
-        Self::from_wire(key, ctx)
-    }
-    fn to_wire_key(&self, ctx: WireContext) -> WireValue {
-        self.to_wire(ctx)
-    }
-}
-
-impl QueryValue for Bytes {
-    fn query_string(&self) -> String {
-        base64_encode(&self.0)
-    }
-}
-
 impl<T: Wire> Wire for Vec<T> {
     fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
         let WireValue::Array(values) = value else {
@@ -834,7 +606,7 @@ impl<T: Wire> Wire for Vec<T> {
         values
             .iter()
             .enumerate()
-            .map(|(i, v)| T::from_wire(v, ctx).map_err(|e| e.prefixed(format!("[{}]", i))))
+            .map(|(i, v)| T::from_wire(v, ctx).map_err(|e| e.prefixed(format!("[{i}]"))))
             .collect()
     }
     fn to_wire(&self, ctx: WireContext) -> WireValue {
@@ -850,16 +622,20 @@ impl<K: WireKey, V: Wire> Wire for BTreeMap<K, V> {
         let WireValue::Map(entries) = value else {
             return Err(value.mismatch("a map"));
         };
-        let mut out = BTreeMap::new();
+        let mut out = Self::new();
         for (k, v) in entries {
             let entry = K::from_wire_key(k, ctx).and_then(|key| Ok((key, V::from_wire(v, ctx)?)));
-            let (key, value) = entry.map_err(|e| e.prefixed(format!("[{:?}]", k)))?;
+            let (key, value) = entry.map_err(|e| e.prefixed(format!("[{k:?}]")))?;
             out.insert(key, value);
         }
         Ok(out)
     }
     fn to_wire(&self, ctx: WireContext) -> WireValue {
-        WireValue::Map(self.iter().map(|(k, v)| (k.to_wire_key(ctx), v.to_wire(ctx))).collect())
+        WireValue::Map(
+            self.iter()
+                .map(|(k, v)| (k.to_wire_key(ctx), v.to_wire(ctx)))
+                .collect(),
+        )
     }
     fn is_wire_zero(&self) -> bool {
         self.is_empty()

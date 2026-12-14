@@ -5,3 +5,5 @@ edition = "2021"
 description = "Algorand's protocol structures in their canonical encoding"
 
 [dependencies]
+data-encoding = "2.9"
+sha2 = "0.10"
