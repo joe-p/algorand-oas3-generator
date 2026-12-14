@@ -3,6 +3,8 @@
 use super::AccountAssetHolding;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// AccountAssetsInformationResponse contains a list of assets held by an account.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

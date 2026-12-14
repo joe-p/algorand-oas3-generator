@@ -2,6 +2,8 @@
 
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Bytes, Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// The logged messages from an app call along with the app ID and outer transaction ID.
 ///

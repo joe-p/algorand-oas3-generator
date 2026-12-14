@@ -3,6 +3,7 @@
 use super::{BoxRef, OnCompletion, RawStateSchema, ResourceRef};
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
 use crate::runtime::{Address, Bytes, Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// The fields of an application call transaction.
 ///

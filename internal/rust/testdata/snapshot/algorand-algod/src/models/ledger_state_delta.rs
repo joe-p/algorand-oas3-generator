@@ -6,7 +6,7 @@ use super::{
 };
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{ByteString, Bytes, Wire, WireContext, WireError, WireValue};
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 /// Ledger StateDelta object describing the state changes for a round or transaction group.
 ///

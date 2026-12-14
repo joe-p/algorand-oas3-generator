@@ -241,8 +241,8 @@ multisig merging.
   one name, two parameters with one name, duplicate operation names, nested types shadowing
   top-level ones, and declarations named like a runtime type (`reservedNames`, `checkNames`).
   Update the reserved list with every type the runtime defines. Rust also reserves prelude names
-  (`Result`, `String`, `Option`...) and `Type`, but not `Box`: algod has a `Box` schema, so
-  generated code writes `std::boxed::Box` in full.
+  (`Result`, `String`, `Option`...) and `Type`, but not `Box`: algod's `Box` schema is renamed
+  `AppBox` (`typeRenames`), so that it does not shadow `alloc::boxed::Box`.
 
 ## Operations and clients
 

@@ -3,6 +3,7 @@
 use super::{EquivocationVoteAuthenticator, ProposalValue, VoteAuthenticator};
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
 use crate::runtime::{Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// Cryptographic certificate proving agreement was reached on a block.
 ///

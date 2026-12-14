@@ -4,7 +4,11 @@
 // integers or need a feature for exact ones, and msgpack libraries rarely keep raw bytes in a str
 // or sort keys canonically, so both encodings are implemented here.
 
-use std::cmp::Ordering;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::cmp::Ordering;
 
 use super::bytes::base64_encode;
 use super::wire::{WireError, WireValue};
@@ -136,7 +140,7 @@ impl JsonReader<'_> {
             }
             self.pos += 1;
         }
-        let text = std::str::from_utf8(&self.bytes[start..self.pos]).unwrap_or("");
+        let text = core::str::from_utf8(&self.bytes[start..self.pos]).unwrap_or("");
         if is_integer {
             if let Ok(n) = text.parse::<u64>() {
                 return Ok(WireValue::Uint(n));
@@ -155,7 +159,7 @@ impl JsonReader<'_> {
         let digits = self
             .bytes
             .get(self.pos..self.pos + 4)
-            .and_then(|d| std::str::from_utf8(d).ok());
+            .and_then(|d| core::str::from_utf8(d).ok());
         match digits.and_then(|d| u32::from_str_radix(d, 16).ok()) {
             Some(v) => {
                 self.pos += 4;
@@ -394,7 +398,7 @@ impl<'a> MsgpackReader<'a> {
 
     fn str(&mut self, n: usize) -> Result<WireValue, WireError> {
         let raw = self.take(n)?;
-        Ok(match std::str::from_utf8(raw) {
+        Ok(match core::str::from_utf8(raw) {
             Ok(s) => WireValue::String(s.to_owned()),
             Err(_) => WireValue::BinaryString(raw.to_vec()),
         })

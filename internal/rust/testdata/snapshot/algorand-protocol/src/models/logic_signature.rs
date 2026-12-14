@@ -3,6 +3,7 @@
 use super::Delegation;
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
 use crate::runtime::{Bytes, Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// LogicSig program and optional delegation signature.
 ///

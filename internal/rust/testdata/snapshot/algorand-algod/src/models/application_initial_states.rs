@@ -3,6 +3,7 @@
 use super::ApplicationKVStorage;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// An application's initial global/local/box states that were accessed during simulation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

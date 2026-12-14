@@ -2,6 +2,8 @@
 
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// Participation account data that needs to be checked/acted on by the network.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

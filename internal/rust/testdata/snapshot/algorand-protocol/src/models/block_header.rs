@@ -5,7 +5,9 @@ use crate::runtime::__private::{WireObject, WireObjectBuilder};
 use crate::runtime::{
     Address, BlockHash, Bytes, Sha512_256Digest, Wire, WireContext, WireError, WireValue,
 };
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// Block header metadata and state commitments.
 ///

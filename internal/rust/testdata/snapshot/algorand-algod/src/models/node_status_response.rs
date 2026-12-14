@@ -2,6 +2,7 @@
 
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
 
 /// NodeStatus contains the information about a node status.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

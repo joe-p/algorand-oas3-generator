@@ -56,7 +56,8 @@ Each one is a decision Rust had to make:
 | Async HTTP with a replaceable transport | `HttpTransport` trait with boxed futures; `reqwest` behind a feature |
 | Self-referential types | Error unless a `Vec`/map breaks the cycle (`checkRecursion`) |
 | Doc comment pitfalls | rustdoc doctests and `[x]` links (`docComment`) |
-| Third-party dependencies | None, except optional `reqwest` |
+| Third-party dependencies | `sha2` and `data-encoding` (no `std` features), and optional `reqwest` |
+| Platform support | `#![no_std]` + `alloc` in every crate; `TestRustBuild` builds for `thumbv7em-none-eabihf` |
 | Identifier escaping and reserved words | Raw identifiers (`r#type`), trailing `_` for `self`/`super`/...; `rustKeywords`, `reservedNames` |
 | Output paths the generator owns | `generatedPaths()`; manifests and `lib.rs` written only if missing (`scaffoldFiles`) |
 

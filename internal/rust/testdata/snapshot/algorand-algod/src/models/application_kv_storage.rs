@@ -3,6 +3,7 @@
 use super::AvmKeyValue;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Address, Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// An application's global/local/box state.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

@@ -3,6 +3,8 @@
 use super::SimulationOpcodeTraceUnit;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Bytes, Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// The execution trace of calling an app or a logic sig, containing the inner app call trace in a recursive way.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

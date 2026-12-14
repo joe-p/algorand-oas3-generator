@@ -2,6 +2,8 @@
 
 use crate::runtime::__private::QueryValue;
 use crate::runtime::{OpenEnum, UnknownValue, Wire, WireContext, WireError, WireValue};
+use alloc::borrow::ToOwned;
+use alloc::string::String;
 
 /// The kind of signature that delegates an account's authority to a LogicSig program.
 ///
@@ -60,19 +62,19 @@ impl LogicSigDelegationType {
 
 /// Values are ordered by their encoded strings.
 impl Ord for LogicSigDelegationType {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         self.as_str().cmp(other.as_str())
     }
 }
 
 impl PartialOrd for LogicSigDelegationType {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
 
-impl std::fmt::Display for LogicSigDelegationType {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for LogicSigDelegationType {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(self.as_str())
     }
 }
@@ -93,8 +95,8 @@ impl From<&str> for LogicSigDelegationType {
 }
 
 /// Parsing cannot fail: a value not listed here parses as `Unknown`.
-impl std::str::FromStr for LogicSigDelegationType {
-    type Err = std::convert::Infallible;
+impl core::str::FromStr for LogicSigDelegationType {
+    type Err = core::convert::Infallible;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Ok(Self::from(s))

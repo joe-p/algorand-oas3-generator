@@ -3,6 +3,8 @@
 use super::ApplicationLocalState;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// (empty)
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

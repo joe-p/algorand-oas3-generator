@@ -2,6 +2,7 @@
 
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Bytes, Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
 
 /// TransactionParams contains the parameters that help a client construct a new transaction.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

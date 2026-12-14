@@ -306,6 +306,10 @@ func runtimeNames(crate string) (public, private map[string]bool, err error) {
 	return public, private, nil
 }
 
+// noStd begins each crate's lib.rs: the crates use only core and alloc, so that they build for
+// targets without the standard library.
+const noStd = "#![no_std]\n\nextern crate alloc;\n\n"
+
 // scaffoldFiles returns the workspace's manifests and the crates' lib.rs files, which Generate
 // writes only where the workspace has none, so that they can be edited.
 func scaffoldFiles(apis []*api) map[string]string {
@@ -318,6 +322,9 @@ func scaffoldFiles(apis []*api) map[string]string {
 	}
 	manifest := func(crate, description, deps, features string) string {
 		s := "[package]\nname = \"" + crate + "\"\nversion = \"0.1.0\"\nedition = \"2021\"\n" +
+			// Generated code calls Option::is_none_or, stable since 1.82, and the no_std crates
+			// implement core::error::Error, stable since 1.81.
+			"rust-version = \"1.82\"\n" +
 			"description = \"" + description + "\"\n"
 		if features != "" {
 			s += "\n[features]\n" + features
@@ -330,16 +337,17 @@ func scaffoldFiles(apis []*api) map[string]string {
 
 	files[ProtocolCrate+"/Cargo.toml"] = manifest(ProtocolCrate,
 		"Algorand's protocol structures in their canonical encoding",
-		"data-encoding = \"2.9\"\nsha2 = \"0.10\"\n", "")
+		"data-encoding = { version = \"2.9\", default-features = false, features = [\"alloc\"] }\n"+
+			"sha2 = { version = \"0.10\", default-features = false }\n", "")
 	files[ProtocolCrate+"/src/lib.rs"] = "//! Algorand's protocol structures, such as blocks and signed transactions, in their\n" +
 		"//! canonical encoding, and the runtime that encodes them as JSON and msgpack.\n\n" +
-		"mod models;\nmod runtime;\n\npub use models::*;\npub use runtime::*;\n"
+		noStd + "mod models;\nmod runtime;\n\npub use models::*;\npub use runtime::*;\n"
 
 	files[HTTPCrate+"/Cargo.toml"] = manifest(HTTPCrate,
 		"The HTTP runtime of the Algorand REST API clients",
 		dep(ProtocolCrate)+"reqwest = { version = \"0.13\", optional = true }\n",
 		"# Adds ReqwestTransport, an HttpTransport that sends requests with reqwest.\nreqwest = [\"dep:reqwest\"]\n")
-	files[HTTPCrate+"/src/lib.rs"] = "//! The HTTP runtime that the Algorand REST API clients share.\n\nmod runtime;\n\npub use runtime::*;\n"
+	files[HTTPCrate+"/src/lib.rs"] = "//! The HTTP runtime that the Algorand REST API clients share.\n\n" + noStd + "mod runtime;\n\npub use runtime::*;\n"
 
 	for _, a := range apis {
 		crate := apiCrate(a.name)
@@ -349,7 +357,7 @@ func scaffoldFiles(apis []*api) map[string]string {
 			"# Adds "+a.client+"::new, which sends requests with reqwest.\nreqwest = [\""+HTTPCrate+"/reqwest\"]\n")
 		files[crate+"/src/lib.rs"] = fmt.Sprintf("//! A client for the %s REST API, %s, and its models.\n", a.name, a.client) +
 			"//!\n//! The rest of the runtime is in the re-exported " + HTTPLib + " and " + ProtocolLib + " crates.\n\n" +
-			"mod client;\nmod models;\n\n" +
+			noStd + "mod client;\nmod models;\n\n" +
 			"pub use " + HTTPLib + ";\npub use " + ProtocolLib + ";\n\n" +
 			"pub use " + HTTPLib + "::{ApiError, BoxFuture, Error, HttpRequest, HttpResponse, HttpTransport, Method, TransportError};\n" +
 			"#[cfg(feature = \"reqwest\")]\npub use " + HTTPLib + "::ReqwestTransport;\n" +

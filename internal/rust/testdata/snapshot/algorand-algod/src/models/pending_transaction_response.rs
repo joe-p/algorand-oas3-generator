@@ -3,6 +3,8 @@
 use super::{AccountStateDelta, EvalDeltaKeyValue, SignedTransaction};
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Bytes, Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// Details about a pending transaction.
 ///

@@ -3,6 +3,7 @@
 use super::LedgerStateDeltaForTransactionGroup;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// Response containing all ledger state deltas for transaction groups, with their associated Ids, in a single round.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

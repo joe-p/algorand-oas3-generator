@@ -2,7 +2,11 @@
 
 //! The items that the generated models and clients use, which are not part of the public API.
 
-use std::collections::BTreeMap;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use alloc::collections::BTreeMap;
 
 use super::wire::{key_name, Wire, WireContext, WireError, WireValue};
 

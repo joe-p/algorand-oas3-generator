@@ -3,6 +3,8 @@
 use super::{TransactionSignatureMultisig, TransactionSignaturePQsig};
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Bytes, Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// \[lsig\] Programatic transaction signature.
 ///

@@ -2,6 +2,7 @@
 
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
 use crate::runtime::{Address, Bytes, Sha512_256Digest, Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
 
 /// The fields common to every transaction type.
 ///

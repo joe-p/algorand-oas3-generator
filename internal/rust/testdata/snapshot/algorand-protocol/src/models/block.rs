@@ -3,6 +3,7 @@
 use super::{BlockHeader, SignedTransactionInBlock};
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
 use crate::runtime::{Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// Block header data and optional payset of transactions.
 ///

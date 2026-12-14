@@ -3,6 +3,7 @@
 use super::SignedTransaction;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// A potentially truncated list of transactions currently in the node's transaction pool.
 ///

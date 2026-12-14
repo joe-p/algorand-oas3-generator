@@ -2,6 +2,10 @@
 //!
 //! The rest of the runtime is in the re-exported algorand_http and algorand_protocol crates.
 
+#![no_std]
+
+extern crate alloc;
+
 mod client;
 mod models;
 

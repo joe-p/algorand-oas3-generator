@@ -3,6 +3,7 @@
 use super::TealValue;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
 
 /// Represents a key-value pair in an application store.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

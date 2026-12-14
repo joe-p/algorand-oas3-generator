@@ -3,6 +3,7 @@
 use super::DeltaAction;
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
 use crate::runtime::{ByteString, Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// A single key/value state change in canonical wire encoding.
 ///

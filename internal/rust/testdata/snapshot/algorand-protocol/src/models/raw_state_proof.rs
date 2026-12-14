@@ -3,7 +3,8 @@
 use super::{MerkleArrayProof, StateProofReveal};
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
 use crate::runtime::{Bytes, Wire, WireContext, WireError, WireValue};
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 /// State proof cryptographic payload in canonical wire encoding.
 ///

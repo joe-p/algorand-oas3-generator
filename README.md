@@ -254,12 +254,20 @@ document itself (`model.go`) instead of using `spec.API`:
   paragraph is split after its first sentence, since rustdoc uses the first
   paragraph as the item's summary. Client methods document their arguments and
   errors under `# Arguments` and `# Errors`.
+- **no_std**: every crate is `#![no_std]` and uses only `core` and `alloc`, so
+  the crates build for targets without the standard library, such as
+  embedded and `wasm32-unknown-unknown`. Generated files import the `alloc`
+  items they use (`allocSources`), since they are not in the `no_std`
+  prelude. `std::error::Error` is `core::error::Error`. The manifests declare
+  `rust-version = "1.82"`, for `Option::is_none_or`. Only `ReqwestTransport` needs `std`, which reqwest
+  brings with the feature.
 - **Formatting**: the generated files are formatted with `rustfmt` and its
   default settings, as `cargo fmt` formats them. Without `rustfmt` on the
   `PATH`, `Generate` writes them unformatted and says to run `cargo fmt`.
 
 The crates depend on each other, on `sha2` and `data-encoding` for
-SHA-512/256, base32, and base64, and on `reqwest` behind the feature. The
+SHA-512/256, base32, and base64, both without their `std` features, and on
+`reqwest` behind the feature. The
 runtime is copied from `internal/rust/runtime`, one directory per crate: JSON
 and msgpack coding, `Address`, `BlockHash`, `Sha512_256Digest`, `Bytes`, and
 `ByteString` go into `algorand-protocol`, and HTTP into `algorand-http`. The
@@ -366,7 +374,10 @@ drops `x-go-name` and the msgpack media types.
 `TestRustBuild` generates the Rust workspace from the specs in `sources/`,
 adds a crate with the tests in `internal/rust/testdata/tests`, and runs
 `cargo test` with warnings as errors and `cargo fmt --check`. It then checks the crates with the
-`reqwest` feature, which needs reqwest from the network or the cargo cache.
+`reqwest` feature, which needs reqwest from the network or the cargo cache,
+and, if the `thumbv7em-none-eabihf` target is installed
+(`rustup target add thumbv7em-none-eabihf`), builds the crates for it to
+check that they are `no_std`.
 It needs a Rust toolchain, so it runs only when asked:
 
 ```bash

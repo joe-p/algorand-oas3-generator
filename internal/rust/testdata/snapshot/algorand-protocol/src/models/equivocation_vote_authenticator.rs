@@ -3,6 +3,7 @@
 use super::{OneTimeSignature, ProposalValue, UnauthenticatedCredential};
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
 use crate::runtime::{Address, Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// Equivocation vote proof in an agreement certificate.
 ///

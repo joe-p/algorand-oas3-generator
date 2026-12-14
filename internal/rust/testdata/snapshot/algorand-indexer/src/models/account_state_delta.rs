@@ -3,6 +3,8 @@
 use super::EvalDeltaKeyValue;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// Application state delta.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

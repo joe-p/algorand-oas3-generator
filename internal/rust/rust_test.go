@@ -135,7 +135,8 @@ func TestGenerateKeepsScaffold(t *testing.T) {
 // TestRustBuild generates the workspace from the algod and indexer specs in sources/, builds it
 // with warnings as errors, and runs the Rust tests in testdata/tests. It needs a Rust toolchain,
 // so it runs only with -rust. It also checks the crates with the reqwest feature, which needs
-// reqwest from the network or the local cargo cache.
+// reqwest from the network or the local cargo cache, and builds them for a no_std target if it is
+// installed.
 func TestRustBuild(t *testing.T) {
 	if !*rustBuild {
 		t.Skip("run with -rust to build the generated Rust crates")
@@ -204,6 +205,26 @@ func TestRustBuild(t *testing.T) {
 	out, err = cargo("check", "--workspace", "--features", apiCrate("algod")+"/reqwest,"+apiCrate("indexer")+"/reqwest")
 	if err != nil {
 		t.Fatalf("cargo check with the reqwest feature: %v\n%s", err, out)
+	}
+
+	// The crates are no_std: without the reqwest feature, they build for a target that has no
+	// standard library, if its core and alloc are installed.
+	const noStdTarget = "thumbv7em-none-eabihf"
+	sysroot, err := exec.Command("rustc", "--print", "sysroot").Output()
+	if err != nil {
+		t.Fatalf("rustc --print sysroot: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(strings.TrimSpace(string(sysroot)), "lib", "rustlib", noStdTarget)); err != nil {
+		t.Logf("skipping the no_std build: install the target with rustup target add %s", noStdTarget)
+		return
+	}
+	args := []string{"build", "--target", noStdTarget}
+	for _, crate := range []string{ProtocolCrate, HTTPCrate, apiCrate("algod"), apiCrate("indexer")} {
+		args = append(args, "-p", crate)
+	}
+	out, err = cargo(args...)
+	if err != nil {
+		t.Fatalf("cargo build for %s: %v\n%s", noStdTarget, err, out)
 	}
 }
 

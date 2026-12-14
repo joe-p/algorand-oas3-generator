@@ -6,6 +6,8 @@ use super::{
 };
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Address, Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// Account information at a given round.
 ///

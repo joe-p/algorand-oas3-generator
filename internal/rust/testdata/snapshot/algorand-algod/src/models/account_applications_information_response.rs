@@ -3,6 +3,8 @@
 use super::AccountApplicationResource;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// AccountApplicationsInformationResponse contains a list of application resources for an account.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

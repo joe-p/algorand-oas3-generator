@@ -6,6 +6,8 @@ use super::{
 };
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Address, Bytes, Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// Block information.
 ///

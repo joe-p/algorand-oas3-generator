@@ -3,6 +3,8 @@
 use super::{SimulateTransactionResult, SimulateUnnamedResourcesAccessed};
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// Simulation result for an atomic transaction group
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

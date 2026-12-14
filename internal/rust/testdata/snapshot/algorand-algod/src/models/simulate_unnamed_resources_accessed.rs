@@ -3,6 +3,7 @@
 use super::{ApplicationLocalReference, AssetHoldingReference, BoxReference};
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Address, Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// These are resources that were accessed by this group that would normally have caused failure, but were allowed in simulation.
 ///

@@ -3,6 +3,7 @@
 use super::HbProofFields;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Bytes, Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
 
 /// Fields for a heartbeat transaction.
 ///

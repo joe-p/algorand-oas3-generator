@@ -3,7 +3,8 @@
 use super::{SignedTransactionWithApplyData, ValueDelta};
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
 use crate::runtime::{Address, ByteString, Wire, WireContext, WireError, WireValue};
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 /// Application evaluation delta stored in transaction apply data.
 ///

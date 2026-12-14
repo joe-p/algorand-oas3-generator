@@ -2,6 +2,7 @@
 
 use crate::runtime::__private::QueryValue;
 use crate::runtime::{OpenEnum, UnknownValue, Wire, WireContext, WireError, WireValue};
+use alloc::string::{String, ToString};
 
 /// What an application call does besides running the approval program.
 ///
@@ -92,20 +93,20 @@ impl OnCompletion {
 
 /// Values are ordered by their value.
 impl Ord for OnCompletion {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         self.value().cmp(&other.value())
     }
 }
 
 impl PartialOrd for OnCompletion {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
 
 /// The value's name, or its number for a value not listed here.
-impl std::fmt::Display for OnCompletion {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for OnCompletion {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self.name() {
             Some(name) => f.write_str(name),
             None => write!(f, "{}", self.value()),

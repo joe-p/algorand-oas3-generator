@@ -3,6 +3,7 @@
 use super::{ApplicationStateSchema, TealKeyValue};
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Address, Bytes, Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// Stores the global information associated with an application.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

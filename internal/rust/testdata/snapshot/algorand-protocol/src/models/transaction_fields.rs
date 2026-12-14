@@ -6,6 +6,7 @@ use super::{
 };
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
 use crate::runtime::{Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// The fields of the transaction's type. A node rejects a transaction with fields of another type.
 ///

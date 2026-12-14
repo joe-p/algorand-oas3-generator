@@ -3,6 +3,7 @@
 use super::GenesisAllocationState;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Address, Wire, WireContext, WireError, WireValue};
+use alloc::string::String;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct GenesisAllocation {

@@ -3,6 +3,7 @@
 use super::{MerkleArrayProof, StateProofReveal};
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Bytes, Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// \[sp\] represents a state proof.
 ///

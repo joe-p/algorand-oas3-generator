@@ -3,6 +3,7 @@
 use super::SignedTransaction;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// A transaction group to simulate.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

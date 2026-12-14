@@ -3,6 +3,7 @@
 use super::{AppResourceRecord, AssetResourceRecord, BalanceRecord};
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// Account, application, and asset resource changes in a state delta.
 ///

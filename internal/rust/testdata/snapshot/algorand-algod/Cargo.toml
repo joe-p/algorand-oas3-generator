@@ -2,6 +2,7 @@
 name = "algorand-algod"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.82"
 description = "A client for the Algorand algod REST API"
 
 [features]

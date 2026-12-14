@@ -3,6 +3,7 @@
 use super::TransactionSignatureMultisigSubsignature;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// structure holding multiple subsignatures.
 ///

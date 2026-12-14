@@ -3,6 +3,7 @@
 use super::MultisigSubsig;
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
 use crate::runtime::{Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// Multisig signature structure.
 ///

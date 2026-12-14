@@ -2,8 +2,9 @@
 name = "algorand-protocol"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.82"
 description = "Algorand's protocol structures in their canonical encoding"
 
 [dependencies]
-data-encoding = "2.9"
-sha2 = "0.10"
+data-encoding = { version = "2.9", default-features = false, features = ["alloc"] }
+sha2 = { version = "0.10", default-features = false }

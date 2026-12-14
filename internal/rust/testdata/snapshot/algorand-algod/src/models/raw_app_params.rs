@@ -3,7 +3,7 @@
 use super::{RawStateSchema, RawTealValue};
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Address, ByteString, Bytes, Wire, WireContext, WireError, WireValue};
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 /// Application parameters in canonical wire encoding.
 ///

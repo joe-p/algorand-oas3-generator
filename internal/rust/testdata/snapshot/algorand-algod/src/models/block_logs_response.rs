@@ -3,6 +3,7 @@
 use super::AppCallLogs;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// All logs emitted in the given round.
 ///

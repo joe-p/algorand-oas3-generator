@@ -38,6 +38,29 @@ func declNames(decls ...map[string]decl) map[string]bool {
 // that must be in scope to call them.
 var traitMethods = map[string]string{
 	"from_wire": "Wire", "to_wire": "Wire", "is_wire_zero": "Wire", "encode": "Wire", "decode": "Wire",
+	"to_owned": "ToOwned", "to_string": "ToString",
+}
+
+// allocSources are the items of alloc that generated code uses. The crates are no_std, so these
+// are not in the prelude and a file imports the ones it uses.
+var allocSources = []importSource{
+	{"alloc::borrow", map[string]bool{"ToOwned": true}},
+	{"alloc::boxed", map[string]bool{"Box": true}},
+	{"alloc::collections", map[string]bool{"BTreeMap": true}},
+	{"alloc::string", map[string]bool{"String": true, "ToString": true}},
+	{"alloc::vec", map[string]bool{"Vec": true}},
+}
+
+// formatMacroRE matches a call of format!, which a no_std crate imports from alloc. Generated code
+// calls no other macro of alloc.
+var formatMacroRE = regexp.MustCompile(`\bformat!`)
+
+// allocMacros returns the use declarations of the macros of alloc that code calls.
+func allocMacros(code string) string {
+	if formatMacroRE.MatchString(commentOrStringRE.ReplaceAllString(code, "")) {
+		return "use alloc::format;\n"
+	}
+	return ""
 }
 
 // useDecls returns the use declarations of the items that code refers to by name, other than
@@ -166,9 +189,8 @@ func modelFile(d decl, models map[string]bool, runtime []importSource, eq map[st
 	var b strings.Builder
 	b.WriteString(header)
 	b.WriteString("\n")
-	std := importSource{"std::collections", map[string]bool{"BTreeMap": true}}
 	code := variantDeclRE.ReplaceAllString(body.String(), "    ")
-	sources := append([]importSource{std, {"super", models}}, runtime...)
+	sources := append(append(append([]importSource(nil), allocSources...), importSource{"super", models}), runtime...)
 	b.WriteString(useDecls(code, map[string]bool{d.declName(): true}, sources...))
 	b.WriteString("\n")
 	b.WriteString(body.String())
@@ -274,8 +296,8 @@ func writeIntEnum(b *strings.Builder, d *intEnumDecl) {
 	writeOrdBy(b, d.name, "value", "self.value().cmp(&other.value())")
 
 	b.WriteString("/// The value's name, or its number for a value not listed here.\n")
-	fmt.Fprintf(b, "impl std::fmt::Display for %s {\n", d.name)
-	b.WriteString("    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n")
+	fmt.Fprintf(b, "impl core::fmt::Display for %s {\n", d.name)
+	b.WriteString("    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {\n")
 	b.WriteString("        match self.name() {\n            Some(name) => f.write_str(name),\n            None => write!(f, \"{}\", self.value()),\n        }\n    }\n}\n\n")
 	fmt.Fprintf(b, "impl Wire for %s {\n", d.name)
 	b.WriteString("    fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {\n")
@@ -292,9 +314,9 @@ func writeIntEnum(b *strings.Builder, d *intEnumDecl) {
 func writeOrdBy(b *strings.Builder, name, what, cmp string) {
 	fmt.Fprintf(b, "/// Values are ordered by their %s.\n", what)
 	fmt.Fprintf(b, "impl Ord for %s {\n", name)
-	fmt.Fprintf(b, "    fn cmp(&self, other: &Self) -> std::cmp::Ordering {\n        %s\n    }\n}\n\n", cmp)
+	fmt.Fprintf(b, "    fn cmp(&self, other: &Self) -> core::cmp::Ordering {\n        %s\n    }\n}\n\n", cmp)
 	fmt.Fprintf(b, "impl PartialOrd for %s {\n", name)
-	b.WriteString("    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {\n        Some(self.cmp(other))\n    }\n}\n\n")
+	b.WriteString("    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {\n        Some(self.cmp(other))\n    }\n}\n\n")
 }
 
 // fromUnknown returns the body of an open enum's conversion from its raw type, which takes the
@@ -362,14 +384,14 @@ func writeEnum(b *strings.Builder, d *enumDecl) {
 	fmt.Fprintf(b, "            Self::%s(value) => value.get(),\n        }\n    }\n}\n\n", unknownVariant)
 	writeOrdBy(b, d.name, "encoded strings", "self.as_str().cmp(other.as_str())")
 
-	fmt.Fprintf(b, "impl std::fmt::Display for %s {\n", d.name)
-	b.WriteString("    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n        f.write_str(self.as_str())\n    }\n}\n\n")
+	fmt.Fprintf(b, "impl core::fmt::Display for %s {\n", d.name)
+	b.WriteString("    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {\n        f.write_str(self.as_str())\n    }\n}\n\n")
 	fmt.Fprintf(b, "impl From<String> for %s {\n    fn from(value: String) -> Self {\n", d.name)
 	b.WriteString(fromUnknown(d.name))
 	b.WriteString("    }\n}\n\n")
 	fmt.Fprintf(b, "impl From<&str> for %s {\n    fn from(value: &str) -> Self {\n        Self::from(value.to_owned())\n    }\n}\n\n", d.name)
 	fmt.Fprintf(b, "/// Parsing cannot fail: a value not listed here parses as `%s`.\n", unknownVariant)
-	fmt.Fprintf(b, "impl std::str::FromStr for %s {\n    type Err = std::convert::Infallible;\n\n", d.name)
+	fmt.Fprintf(b, "impl core::str::FromStr for %s {\n    type Err = core::convert::Infallible;\n\n", d.name)
 	b.WriteString("    fn from_str(s: &str) -> Result<Self, Self::Err> {\n        Ok(Self::from(s))\n    }\n}\n\n")
 	fmt.Fprintf(b, "impl Wire for %s {\n", d.name)
 	b.WriteString("    fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {\n")
@@ -800,7 +822,7 @@ func clientFile(a *api, models map[string]bool, http importSource, runtime []imp
 	b.WriteString("    ///\n    /// It is available with the `reqwest` feature.\n")
 	b.WriteString("    #[cfg(feature = \"reqwest\")]\n")
 	b.WriteString("    pub fn new(base_url: impl Into<String>, token: Option<&str>) -> Self {\n")
-	fmt.Fprintf(&b, "        let headers = token.map(|t| vec![(%s.to_owned(), t.to_owned())]).unwrap_or_default();\n", rustString(a.authHeader))
+	fmt.Fprintf(&b, "        let headers = token.map(|t| Vec::from([(%s.to_owned(), t.to_owned())])).unwrap_or_default();\n", rustString(a.authHeader))
 	fmt.Fprintf(&b, "        Self::with_transport(%s::ReqwestTransport::new(base_url, headers))\n    }\n\n", HTTPLib)
 	b.WriteString("    /// The transport that the client sends its requests through.\n")
 	b.WriteString("    pub fn transport(&self) -> &dyn HttpTransport {\n        self.transport.as_ref()\n    }\n")
@@ -836,8 +858,9 @@ func clientFile(a *api, models map[string]bool, http importSource, runtime []imp
 			local[o.paramsStruct] = true
 		}
 	}
-	uses := "use std::fmt;\nuse std::sync::Arc;\n\n" +
-		useDecls(b.String(), local, append(append([]importSource{http}, runtime...), importSource{"crate::models", models})...)
+	sources := append(append(append([]importSource(nil), allocSources...), http), runtime...)
+	uses := "use alloc::sync::Arc;\nuse core::fmt;\n" + allocMacros(b.String()) + "\n" +
+		useDecls(b.String(), local, append(sources, importSource{"crate::models", models})...)
 	return header + "\n" + uses + "\n" + b.String()
 }
 

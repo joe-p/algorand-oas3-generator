@@ -3,6 +3,7 @@
 use super::{ApplicationStateOperation, AvmValue, ScratchChange};
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// The set of trace information and effect from evaluating a single opcode.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

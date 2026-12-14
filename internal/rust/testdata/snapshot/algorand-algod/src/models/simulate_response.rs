@@ -6,6 +6,7 @@ use super::{
 };
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use alloc::vec::Vec;
 
 /// Result of a transaction group simulation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
