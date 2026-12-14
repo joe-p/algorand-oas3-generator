@@ -7,31 +7,52 @@ use algorand_protocol::*;
 
 /// The participation status of an account (basics.Status).
 ///
-/// Values not listed here are kept as they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AccountStatus(pub std::borrow::Cow<'static, str>);
+/// A value not listed here decodes as `Unknown`, which keeps it; `new` gives a value's case.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AccountStatus {
+    /// The account receives rewards but does not participate in consensus.
+    Offline,
+    /// The account participates in consensus and receives rewards.
+    Online,
+    /// The account neither participates in consensus nor receives rewards.
+    NotParticipating,
+    /// A value not listed here, kept as it is.
+    Unknown(String),
+}
+
+/// The zero value, the empty string.
+impl Default for AccountStatus {
+    fn default() -> Self {
+        AccountStatus::Unknown(String::new())
+    }
+}
 
 impl AccountStatus {
-    /// The account receives rewards but does not participate in consensus.
-    pub const OFFLINE: AccountStatus = AccountStatus(std::borrow::Cow::Borrowed("Offline"));
-    /// The account participates in consensus and receives rewards.
-    pub const ONLINE: AccountStatus = AccountStatus(std::borrow::Cow::Borrowed("Online"));
-    /// The account neither participates in consensus nor receives rewards.
-    pub const NOT_PARTICIPATING: AccountStatus = AccountStatus(std::borrow::Cow::Borrowed("Not Participating"));
-
-    /// A value, which need not be one listed here.
+    /// The case of a value, which need not be one listed here.
     pub fn new(value: impl Into<String>) -> Self {
-        AccountStatus(std::borrow::Cow::Owned(value.into()))
+        let value = value.into();
+        match value.as_str() {
+            "Offline" => AccountStatus::Offline,
+            "Online" => AccountStatus::Online,
+            "Not Participating" => AccountStatus::NotParticipating,
+            _ => AccountStatus::Unknown(value),
+        }
     }
 
+    /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
-        &self.0
+        match self {
+            AccountStatus::Offline => "Offline",
+            AccountStatus::Online => "Online",
+            AccountStatus::NotParticipating => "Not Participating",
+            AccountStatus::Unknown(value) => value,
+        }
     }
 }
 
 impl std::fmt::Display for AccountStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.as_str())
     }
 }
 
@@ -47,16 +68,16 @@ impl Wire for AccountStatus {
     }
 
     fn to_wire(&self, _: WireContext) -> WireValue {
-        WireValue::String(self.0.to_string())
+        WireValue::String(self.as_str().to_owned())
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.0.is_empty()
+        self.as_str().is_empty()
     }
 }
 
 impl QueryValue for AccountStatus {
     fn query_string(&self) -> String {
-        self.0.to_string()
+        self.as_str().to_owned()
     }
 }

@@ -28,12 +28,12 @@ impl Resource {
     /// The kind of the value, which is the key it is encoded under.
     pub fn resource_ref_type(&self) -> ResourceRefType {
         match self {
-            Resource::Address(_) => ResourceRefType::ADDRESS,
-            Resource::Asset(_) => ResourceRefType::ASSET,
-            Resource::App(_) => ResourceRefType::APP,
-            Resource::Holding(_) => ResourceRefType::HOLDING,
-            Resource::Locals(_) => ResourceRefType::LOCALS,
-            Resource::Box(_) => ResourceRefType::BOX,
+            Resource::Address(_) => ResourceRefType::Address,
+            Resource::Asset(_) => ResourceRefType::Asset,
+            Resource::App(_) => ResourceRefType::App,
+            Resource::Holding(_) => ResourceRefType::Holding,
+            Resource::Locals(_) => ResourceRefType::Locals,
+            Resource::Box(_) => ResourceRefType::Box,
         }
     }
 

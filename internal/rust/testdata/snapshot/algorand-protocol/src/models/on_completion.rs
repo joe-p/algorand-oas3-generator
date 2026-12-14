@@ -6,33 +6,70 @@ use super::*;
 use crate::runtime::*;
 
 /// What an application call does besides running the approval program.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct OnCompletion(pub u64);
+///
+/// A value not listed here decodes as `Unknown`, which keeps it; `new` gives a value's case.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OnCompletion {
+    /// Only run the approval program.
+    NoOp,
+    /// Opt the sender in to the application, allocating its local state.
+    OptIn,
+    /// Opt the sender out of the application, deleting its local state.
+    CloseOut,
+    /// Run the clear state program instead, and delete the sender's local state whatever it returns.
+    ClearState,
+    /// Replace the application's programs with the transaction's.
+    UpdateApplication,
+    /// Delete the application.
+    DeleteApplication,
+    /// A value not listed here, kept as it is.
+    Unknown(u64),
+}
+
+/// The zero value, 0.
+impl Default for OnCompletion {
+    fn default() -> Self {
+        OnCompletion::NoOp
+    }
+}
 
 impl OnCompletion {
-    /// Only run the approval program.
-    pub const NO_OP: OnCompletion = OnCompletion(0);
-    /// Opt the sender in to the application, allocating its local state.
-    pub const OPT_IN: OnCompletion = OnCompletion(1);
-    /// Opt the sender out of the application, deleting its local state.
-    pub const CLOSE_OUT: OnCompletion = OnCompletion(2);
-    /// Run the clear state program instead, and delete the sender's local state whatever it returns.
-    pub const CLEAR_STATE: OnCompletion = OnCompletion(3);
-    /// Replace the application's programs with the transaction's.
-    pub const UPDATE_APPLICATION: OnCompletion = OnCompletion(4);
-    /// Delete the application.
-    pub const DELETE_APPLICATION: OnCompletion = OnCompletion(5);
+    /// The case of a value, which need not be one listed here.
+    pub fn new(value: u64) -> Self {
+        match value {
+            0 => OnCompletion::NoOp,
+            1 => OnCompletion::OptIn,
+            2 => OnCompletion::CloseOut,
+            3 => OnCompletion::ClearState,
+            4 => OnCompletion::UpdateApplication,
+            5 => OnCompletion::DeleteApplication,
+            _ => OnCompletion::Unknown(value),
+        }
+    }
+
+    /// The value, as it is encoded.
+    pub fn value(&self) -> u64 {
+        match self {
+            OnCompletion::NoOp => 0,
+            OnCompletion::OptIn => 1,
+            OnCompletion::CloseOut => 2,
+            OnCompletion::ClearState => 3,
+            OnCompletion::UpdateApplication => 4,
+            OnCompletion::DeleteApplication => 5,
+            OnCompletion::Unknown(value) => *value,
+        }
+    }
 
     /// The value's name, such as "NoOp", or `None` for a value not listed here.
     pub fn name(&self) -> Option<&'static str> {
-        match self.0 {
-            0 => Some("NoOp"),
-            1 => Some("OptIn"),
-            2 => Some("CloseOut"),
-            3 => Some("ClearState"),
-            4 => Some("UpdateApplication"),
-            5 => Some("DeleteApplication"),
-            _ => None,
+        match self {
+            OnCompletion::NoOp => Some("NoOp"),
+            OnCompletion::OptIn => Some("OptIn"),
+            OnCompletion::CloseOut => Some("CloseOut"),
+            OnCompletion::ClearState => Some("ClearState"),
+            OnCompletion::UpdateApplication => Some("UpdateApplication"),
+            OnCompletion::DeleteApplication => Some("DeleteApplication"),
+            OnCompletion::Unknown(_) => None,
         }
     }
 }
@@ -42,27 +79,27 @@ impl std::fmt::Display for OnCompletion {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.name() {
             Some(name) => f.write_str(name),
-            None => write!(f, "{}", self.0),
+            None => write!(f, "{}", self.value()),
         }
     }
 }
 
 impl Wire for OnCompletion {
     fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
-        Ok(OnCompletion(u64::from_wire(value, ctx)?))
+        Ok(Self::new(u64::from_wire(value, ctx)?))
     }
 
     fn to_wire(&self, ctx: WireContext) -> WireValue {
-        self.0.to_wire(ctx)
+        self.value().to_wire(ctx)
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.0 == 0
+        self.value() == 0
     }
 }
 
 impl QueryValue for OnCompletion {
     fn query_string(&self) -> String {
-        self.0.to_string()
+        self.value().to_string()
     }
 }

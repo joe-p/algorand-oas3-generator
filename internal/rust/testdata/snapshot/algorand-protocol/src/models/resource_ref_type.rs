@@ -7,37 +7,64 @@ use crate::runtime::*;
 
 /// The kind of resource that an access list entry references.
 ///
-/// Values not listed here are kept as they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ResourceRefType(pub std::borrow::Cow<'static, str>);
+/// A value not listed here decodes as `Unknown`, which keeps it; `new` gives a value's case.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ResourceRefType {
+    /// An account.
+    Address,
+    /// An asset.
+    Asset,
+    /// An application.
+    App,
+    /// An account's holding of an asset.
+    Holding,
+    /// An account's local state in an application.
+    Locals,
+    /// An application's box.
+    Box,
+    /// A value not listed here, kept as it is.
+    Unknown(String),
+}
+
+/// The zero value, the empty string.
+impl Default for ResourceRefType {
+    fn default() -> Self {
+        ResourceRefType::Unknown(String::new())
+    }
+}
 
 impl ResourceRefType {
-    /// An account.
-    pub const ADDRESS: ResourceRefType = ResourceRefType(std::borrow::Cow::Borrowed("d"));
-    /// An asset.
-    pub const ASSET: ResourceRefType = ResourceRefType(std::borrow::Cow::Borrowed("s"));
-    /// An application.
-    pub const APP: ResourceRefType = ResourceRefType(std::borrow::Cow::Borrowed("p"));
-    /// An account's holding of an asset.
-    pub const HOLDING: ResourceRefType = ResourceRefType(std::borrow::Cow::Borrowed("h"));
-    /// An account's local state in an application.
-    pub const LOCALS: ResourceRefType = ResourceRefType(std::borrow::Cow::Borrowed("l"));
-    /// An application's box.
-    pub const BOX: ResourceRefType = ResourceRefType(std::borrow::Cow::Borrowed("b"));
-
-    /// A value, which need not be one listed here.
+    /// The case of a value, which need not be one listed here.
     pub fn new(value: impl Into<String>) -> Self {
-        ResourceRefType(std::borrow::Cow::Owned(value.into()))
+        let value = value.into();
+        match value.as_str() {
+            "d" => ResourceRefType::Address,
+            "s" => ResourceRefType::Asset,
+            "p" => ResourceRefType::App,
+            "h" => ResourceRefType::Holding,
+            "l" => ResourceRefType::Locals,
+            "b" => ResourceRefType::Box,
+            _ => ResourceRefType::Unknown(value),
+        }
     }
 
+    /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
-        &self.0
+        match self {
+            ResourceRefType::Address => "d",
+            ResourceRefType::Asset => "s",
+            ResourceRefType::App => "p",
+            ResourceRefType::Holding => "h",
+            ResourceRefType::Locals => "l",
+            ResourceRefType::Box => "b",
+            ResourceRefType::Unknown(value) => value,
+        }
     }
 }
 
 impl std::fmt::Display for ResourceRefType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.as_str())
     }
 }
 
@@ -53,16 +80,16 @@ impl Wire for ResourceRefType {
     }
 
     fn to_wire(&self, _: WireContext) -> WireValue {
-        WireValue::String(self.0.to_string())
+        WireValue::String(self.as_str().to_owned())
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.0.is_empty()
+        self.as_str().is_empty()
     }
 }
 
 impl QueryValue for ResourceRefType {
     fn query_string(&self) -> String {
-        self.0.to_string()
+        self.as_str().to_owned()
     }
 }

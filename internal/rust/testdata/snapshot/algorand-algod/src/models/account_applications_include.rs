@@ -7,27 +7,44 @@ use algorand_protocol::*;
 
 /// What account applications information adds to each application.
 ///
-/// Values not listed here are kept as they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AccountApplicationsInclude(pub std::borrow::Cow<'static, str>);
+/// A value not listed here decodes as `Unknown`, which keeps it; `new` gives a value's case.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AccountApplicationsInclude {
+    /// The application's parameters, such as its global state and schema.
+    Params,
+    /// A value not listed here, kept as it is.
+    Unknown(String),
+}
+
+/// The zero value, the empty string.
+impl Default for AccountApplicationsInclude {
+    fn default() -> Self {
+        AccountApplicationsInclude::Unknown(String::new())
+    }
+}
 
 impl AccountApplicationsInclude {
-    /// The application's parameters, such as its global state and schema.
-    pub const PARAMS: AccountApplicationsInclude = AccountApplicationsInclude(std::borrow::Cow::Borrowed("params"));
-
-    /// A value, which need not be one listed here.
+    /// The case of a value, which need not be one listed here.
     pub fn new(value: impl Into<String>) -> Self {
-        AccountApplicationsInclude(std::borrow::Cow::Owned(value.into()))
+        let value = value.into();
+        match value.as_str() {
+            "params" => AccountApplicationsInclude::Params,
+            _ => AccountApplicationsInclude::Unknown(value),
+        }
     }
 
+    /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
-        &self.0
+        match self {
+            AccountApplicationsInclude::Params => "params",
+            AccountApplicationsInclude::Unknown(value) => value,
+        }
     }
 }
 
 impl std::fmt::Display for AccountApplicationsInclude {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.as_str())
     }
 }
 
@@ -43,16 +60,16 @@ impl Wire for AccountApplicationsInclude {
     }
 
     fn to_wire(&self, _: WireContext) -> WireValue {
-        WireValue::String(self.0.to_string())
+        WireValue::String(self.as_str().to_owned())
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.0.is_empty()
+        self.as_str().is_empty()
     }
 }
 
 impl QueryValue for AccountApplicationsInclude {
     fn query_string(&self) -> String {
-        self.0.to_string()
+        self.as_str().to_owned()
     }
 }

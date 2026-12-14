@@ -48,14 +48,14 @@ impl TransactionFields {
     /// The value of `type`, which decides the case.
     pub fn transaction_type(&self) -> TransactionType {
         match self {
-            TransactionFields::Payment(_) => TransactionType::PAYMENT,
-            TransactionFields::KeyRegistration(_) => TransactionType::KEY_REGISTRATION,
-            TransactionFields::AssetConfig(_) => TransactionType::ASSET_CONFIG,
-            TransactionFields::AssetTransfer(_) => TransactionType::ASSET_TRANSFER,
-            TransactionFields::AssetFreeze(_) => TransactionType::ASSET_FREEZE,
-            TransactionFields::ApplicationCall(_) => TransactionType::APPLICATION_CALL,
-            TransactionFields::StateProof(_) => TransactionType::STATE_PROOF,
-            TransactionFields::Heartbeat(_) => TransactionType::HEARTBEAT,
+            TransactionFields::Payment(_) => TransactionType::Payment,
+            TransactionFields::KeyRegistration(_) => TransactionType::KeyRegistration,
+            TransactionFields::AssetConfig(_) => TransactionType::AssetConfig,
+            TransactionFields::AssetTransfer(_) => TransactionType::AssetTransfer,
+            TransactionFields::AssetFreeze(_) => TransactionType::AssetFreeze,
+            TransactionFields::ApplicationCall(_) => TransactionType::ApplicationCall,
+            TransactionFields::StateProof(_) => TransactionType::StateProof,
+            TransactionFields::Heartbeat(_) => TransactionType::Heartbeat,
             TransactionFields::Unknown { r#type, .. } => r#type.clone(),
         }
     }
@@ -63,122 +63,124 @@ impl TransactionFields {
     /// Decodes the union from the fields of `o`, the map `value`.
     pub(crate) fn from_wire_fields(o: &WireObject<'_>, value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
         let tag: TransactionType = o.or_zero("type")?;
-        if tag == TransactionType::PAYMENT {
-            o.unused_embedded::<KeyregTxnFields>(value, ctx, "KeyregTxnFields", "Payment")?;
-            o.unused_embedded::<AssetConfigTxnFields>(value, ctx, "AssetConfigTxnFields", "Payment")?;
-            o.unused_embedded::<AssetTransferTxnFields>(value, ctx, "AssetTransferTxnFields", "Payment")?;
-            o.unused_embedded::<AssetFreezeTxnFields>(value, ctx, "AssetFreezeTxnFields", "Payment")?;
-            o.unused_embedded::<ApplicationCallTxnFields>(value, ctx, "ApplicationCallTxnFields", "Payment")?;
-            o.unused_embedded::<StateProofTxnFields>(value, ctx, "StateProofTxnFields", "Payment")?;
-            o.unused::<HeartbeatTxnFields>("hb", "Payment")?;
-            return Ok(TransactionFields::Payment(PaymentTxnFields::from_wire(value, ctx)?));
+        match tag {
+            TransactionType::Payment => {
+                o.unused_embedded::<KeyregTxnFields>(value, ctx, "KeyregTxnFields", "Payment")?;
+                o.unused_embedded::<AssetConfigTxnFields>(value, ctx, "AssetConfigTxnFields", "Payment")?;
+                o.unused_embedded::<AssetTransferTxnFields>(value, ctx, "AssetTransferTxnFields", "Payment")?;
+                o.unused_embedded::<AssetFreezeTxnFields>(value, ctx, "AssetFreezeTxnFields", "Payment")?;
+                o.unused_embedded::<ApplicationCallTxnFields>(value, ctx, "ApplicationCallTxnFields", "Payment")?;
+                o.unused_embedded::<StateProofTxnFields>(value, ctx, "StateProofTxnFields", "Payment")?;
+                o.unused::<HeartbeatTxnFields>("hb", "Payment")?;
+                Ok(TransactionFields::Payment(PaymentTxnFields::from_wire(value, ctx)?))
+            }
+            TransactionType::KeyRegistration => {
+                o.unused_embedded::<PaymentTxnFields>(value, ctx, "PaymentTxnFields", "KeyRegistration")?;
+                o.unused_embedded::<AssetConfigTxnFields>(value, ctx, "AssetConfigTxnFields", "KeyRegistration")?;
+                o.unused_embedded::<AssetTransferTxnFields>(value, ctx, "AssetTransferTxnFields", "KeyRegistration")?;
+                o.unused_embedded::<AssetFreezeTxnFields>(value, ctx, "AssetFreezeTxnFields", "KeyRegistration")?;
+                o.unused_embedded::<ApplicationCallTxnFields>(value, ctx, "ApplicationCallTxnFields", "KeyRegistration")?;
+                o.unused_embedded::<StateProofTxnFields>(value, ctx, "StateProofTxnFields", "KeyRegistration")?;
+                o.unused::<HeartbeatTxnFields>("hb", "KeyRegistration")?;
+                Ok(TransactionFields::KeyRegistration(KeyregTxnFields::from_wire(value, ctx)?))
+            }
+            TransactionType::AssetConfig => {
+                o.unused_embedded::<KeyregTxnFields>(value, ctx, "KeyregTxnFields", "AssetConfig")?;
+                o.unused_embedded::<PaymentTxnFields>(value, ctx, "PaymentTxnFields", "AssetConfig")?;
+                o.unused_embedded::<AssetTransferTxnFields>(value, ctx, "AssetTransferTxnFields", "AssetConfig")?;
+                o.unused_embedded::<AssetFreezeTxnFields>(value, ctx, "AssetFreezeTxnFields", "AssetConfig")?;
+                o.unused_embedded::<ApplicationCallTxnFields>(value, ctx, "ApplicationCallTxnFields", "AssetConfig")?;
+                o.unused_embedded::<StateProofTxnFields>(value, ctx, "StateProofTxnFields", "AssetConfig")?;
+                o.unused::<HeartbeatTxnFields>("hb", "AssetConfig")?;
+                Ok(TransactionFields::AssetConfig(AssetConfigTxnFields::from_wire(value, ctx)?))
+            }
+            TransactionType::AssetTransfer => {
+                o.unused_embedded::<KeyregTxnFields>(value, ctx, "KeyregTxnFields", "AssetTransfer")?;
+                o.unused_embedded::<PaymentTxnFields>(value, ctx, "PaymentTxnFields", "AssetTransfer")?;
+                o.unused_embedded::<AssetConfigTxnFields>(value, ctx, "AssetConfigTxnFields", "AssetTransfer")?;
+                o.unused_embedded::<AssetFreezeTxnFields>(value, ctx, "AssetFreezeTxnFields", "AssetTransfer")?;
+                o.unused_embedded::<ApplicationCallTxnFields>(value, ctx, "ApplicationCallTxnFields", "AssetTransfer")?;
+                o.unused_embedded::<StateProofTxnFields>(value, ctx, "StateProofTxnFields", "AssetTransfer")?;
+                o.unused::<HeartbeatTxnFields>("hb", "AssetTransfer")?;
+                Ok(TransactionFields::AssetTransfer(AssetTransferTxnFields::from_wire(value, ctx)?))
+            }
+            TransactionType::AssetFreeze => {
+                o.unused_embedded::<KeyregTxnFields>(value, ctx, "KeyregTxnFields", "AssetFreeze")?;
+                o.unused_embedded::<PaymentTxnFields>(value, ctx, "PaymentTxnFields", "AssetFreeze")?;
+                o.unused_embedded::<AssetConfigTxnFields>(value, ctx, "AssetConfigTxnFields", "AssetFreeze")?;
+                o.unused_embedded::<AssetTransferTxnFields>(value, ctx, "AssetTransferTxnFields", "AssetFreeze")?;
+                o.unused_embedded::<ApplicationCallTxnFields>(value, ctx, "ApplicationCallTxnFields", "AssetFreeze")?;
+                o.unused_embedded::<StateProofTxnFields>(value, ctx, "StateProofTxnFields", "AssetFreeze")?;
+                o.unused::<HeartbeatTxnFields>("hb", "AssetFreeze")?;
+                Ok(TransactionFields::AssetFreeze(AssetFreezeTxnFields::from_wire(value, ctx)?))
+            }
+            TransactionType::ApplicationCall => {
+                o.unused_embedded::<KeyregTxnFields>(value, ctx, "KeyregTxnFields", "ApplicationCall")?;
+                o.unused_embedded::<PaymentTxnFields>(value, ctx, "PaymentTxnFields", "ApplicationCall")?;
+                o.unused_embedded::<AssetConfigTxnFields>(value, ctx, "AssetConfigTxnFields", "ApplicationCall")?;
+                o.unused_embedded::<AssetTransferTxnFields>(value, ctx, "AssetTransferTxnFields", "ApplicationCall")?;
+                o.unused_embedded::<AssetFreezeTxnFields>(value, ctx, "AssetFreezeTxnFields", "ApplicationCall")?;
+                o.unused_embedded::<StateProofTxnFields>(value, ctx, "StateProofTxnFields", "ApplicationCall")?;
+                o.unused::<HeartbeatTxnFields>("hb", "ApplicationCall")?;
+                Ok(TransactionFields::ApplicationCall(ApplicationCallTxnFields::from_wire(value, ctx)?))
+            }
+            TransactionType::StateProof => {
+                o.unused_embedded::<KeyregTxnFields>(value, ctx, "KeyregTxnFields", "StateProof")?;
+                o.unused_embedded::<PaymentTxnFields>(value, ctx, "PaymentTxnFields", "StateProof")?;
+                o.unused_embedded::<AssetConfigTxnFields>(value, ctx, "AssetConfigTxnFields", "StateProof")?;
+                o.unused_embedded::<AssetTransferTxnFields>(value, ctx, "AssetTransferTxnFields", "StateProof")?;
+                o.unused_embedded::<AssetFreezeTxnFields>(value, ctx, "AssetFreezeTxnFields", "StateProof")?;
+                o.unused_embedded::<ApplicationCallTxnFields>(value, ctx, "ApplicationCallTxnFields", "StateProof")?;
+                o.unused::<HeartbeatTxnFields>("hb", "StateProof")?;
+                Ok(TransactionFields::StateProof(StateProofTxnFields::from_wire(value, ctx)?))
+            }
+            TransactionType::Heartbeat => {
+                o.unused_embedded::<KeyregTxnFields>(value, ctx, "KeyregTxnFields", "Heartbeat")?;
+                o.unused_embedded::<PaymentTxnFields>(value, ctx, "PaymentTxnFields", "Heartbeat")?;
+                o.unused_embedded::<AssetConfigTxnFields>(value, ctx, "AssetConfigTxnFields", "Heartbeat")?;
+                o.unused_embedded::<AssetTransferTxnFields>(value, ctx, "AssetTransferTxnFields", "Heartbeat")?;
+                o.unused_embedded::<AssetFreezeTxnFields>(value, ctx, "AssetFreezeTxnFields", "Heartbeat")?;
+                o.unused_embedded::<ApplicationCallTxnFields>(value, ctx, "ApplicationCallTxnFields", "Heartbeat")?;
+                o.unused_embedded::<StateProofTxnFields>(value, ctx, "StateProofTxnFields", "Heartbeat")?;
+                Ok(TransactionFields::Heartbeat(o.or_zero("hb")?))
+            }
+            tag => Ok(TransactionFields::Unknown { r#type: tag, raw: value.map_without(&["type", "fee", "fv", "gen", "gh", "grp", "lv", "lx", "note", "rekey", "snd"]) }),
         }
-        if tag == TransactionType::KEY_REGISTRATION {
-            o.unused_embedded::<PaymentTxnFields>(value, ctx, "PaymentTxnFields", "KeyRegistration")?;
-            o.unused_embedded::<AssetConfigTxnFields>(value, ctx, "AssetConfigTxnFields", "KeyRegistration")?;
-            o.unused_embedded::<AssetTransferTxnFields>(value, ctx, "AssetTransferTxnFields", "KeyRegistration")?;
-            o.unused_embedded::<AssetFreezeTxnFields>(value, ctx, "AssetFreezeTxnFields", "KeyRegistration")?;
-            o.unused_embedded::<ApplicationCallTxnFields>(value, ctx, "ApplicationCallTxnFields", "KeyRegistration")?;
-            o.unused_embedded::<StateProofTxnFields>(value, ctx, "StateProofTxnFields", "KeyRegistration")?;
-            o.unused::<HeartbeatTxnFields>("hb", "KeyRegistration")?;
-            return Ok(TransactionFields::KeyRegistration(KeyregTxnFields::from_wire(value, ctx)?));
-        }
-        if tag == TransactionType::ASSET_CONFIG {
-            o.unused_embedded::<KeyregTxnFields>(value, ctx, "KeyregTxnFields", "AssetConfig")?;
-            o.unused_embedded::<PaymentTxnFields>(value, ctx, "PaymentTxnFields", "AssetConfig")?;
-            o.unused_embedded::<AssetTransferTxnFields>(value, ctx, "AssetTransferTxnFields", "AssetConfig")?;
-            o.unused_embedded::<AssetFreezeTxnFields>(value, ctx, "AssetFreezeTxnFields", "AssetConfig")?;
-            o.unused_embedded::<ApplicationCallTxnFields>(value, ctx, "ApplicationCallTxnFields", "AssetConfig")?;
-            o.unused_embedded::<StateProofTxnFields>(value, ctx, "StateProofTxnFields", "AssetConfig")?;
-            o.unused::<HeartbeatTxnFields>("hb", "AssetConfig")?;
-            return Ok(TransactionFields::AssetConfig(AssetConfigTxnFields::from_wire(value, ctx)?));
-        }
-        if tag == TransactionType::ASSET_TRANSFER {
-            o.unused_embedded::<KeyregTxnFields>(value, ctx, "KeyregTxnFields", "AssetTransfer")?;
-            o.unused_embedded::<PaymentTxnFields>(value, ctx, "PaymentTxnFields", "AssetTransfer")?;
-            o.unused_embedded::<AssetConfigTxnFields>(value, ctx, "AssetConfigTxnFields", "AssetTransfer")?;
-            o.unused_embedded::<AssetFreezeTxnFields>(value, ctx, "AssetFreezeTxnFields", "AssetTransfer")?;
-            o.unused_embedded::<ApplicationCallTxnFields>(value, ctx, "ApplicationCallTxnFields", "AssetTransfer")?;
-            o.unused_embedded::<StateProofTxnFields>(value, ctx, "StateProofTxnFields", "AssetTransfer")?;
-            o.unused::<HeartbeatTxnFields>("hb", "AssetTransfer")?;
-            return Ok(TransactionFields::AssetTransfer(AssetTransferTxnFields::from_wire(value, ctx)?));
-        }
-        if tag == TransactionType::ASSET_FREEZE {
-            o.unused_embedded::<KeyregTxnFields>(value, ctx, "KeyregTxnFields", "AssetFreeze")?;
-            o.unused_embedded::<PaymentTxnFields>(value, ctx, "PaymentTxnFields", "AssetFreeze")?;
-            o.unused_embedded::<AssetConfigTxnFields>(value, ctx, "AssetConfigTxnFields", "AssetFreeze")?;
-            o.unused_embedded::<AssetTransferTxnFields>(value, ctx, "AssetTransferTxnFields", "AssetFreeze")?;
-            o.unused_embedded::<ApplicationCallTxnFields>(value, ctx, "ApplicationCallTxnFields", "AssetFreeze")?;
-            o.unused_embedded::<StateProofTxnFields>(value, ctx, "StateProofTxnFields", "AssetFreeze")?;
-            o.unused::<HeartbeatTxnFields>("hb", "AssetFreeze")?;
-            return Ok(TransactionFields::AssetFreeze(AssetFreezeTxnFields::from_wire(value, ctx)?));
-        }
-        if tag == TransactionType::APPLICATION_CALL {
-            o.unused_embedded::<KeyregTxnFields>(value, ctx, "KeyregTxnFields", "ApplicationCall")?;
-            o.unused_embedded::<PaymentTxnFields>(value, ctx, "PaymentTxnFields", "ApplicationCall")?;
-            o.unused_embedded::<AssetConfigTxnFields>(value, ctx, "AssetConfigTxnFields", "ApplicationCall")?;
-            o.unused_embedded::<AssetTransferTxnFields>(value, ctx, "AssetTransferTxnFields", "ApplicationCall")?;
-            o.unused_embedded::<AssetFreezeTxnFields>(value, ctx, "AssetFreezeTxnFields", "ApplicationCall")?;
-            o.unused_embedded::<StateProofTxnFields>(value, ctx, "StateProofTxnFields", "ApplicationCall")?;
-            o.unused::<HeartbeatTxnFields>("hb", "ApplicationCall")?;
-            return Ok(TransactionFields::ApplicationCall(ApplicationCallTxnFields::from_wire(value, ctx)?));
-        }
-        if tag == TransactionType::STATE_PROOF {
-            o.unused_embedded::<KeyregTxnFields>(value, ctx, "KeyregTxnFields", "StateProof")?;
-            o.unused_embedded::<PaymentTxnFields>(value, ctx, "PaymentTxnFields", "StateProof")?;
-            o.unused_embedded::<AssetConfigTxnFields>(value, ctx, "AssetConfigTxnFields", "StateProof")?;
-            o.unused_embedded::<AssetTransferTxnFields>(value, ctx, "AssetTransferTxnFields", "StateProof")?;
-            o.unused_embedded::<AssetFreezeTxnFields>(value, ctx, "AssetFreezeTxnFields", "StateProof")?;
-            o.unused_embedded::<ApplicationCallTxnFields>(value, ctx, "ApplicationCallTxnFields", "StateProof")?;
-            o.unused::<HeartbeatTxnFields>("hb", "StateProof")?;
-            return Ok(TransactionFields::StateProof(StateProofTxnFields::from_wire(value, ctx)?));
-        }
-        if tag == TransactionType::HEARTBEAT {
-            o.unused_embedded::<KeyregTxnFields>(value, ctx, "KeyregTxnFields", "Heartbeat")?;
-            o.unused_embedded::<PaymentTxnFields>(value, ctx, "PaymentTxnFields", "Heartbeat")?;
-            o.unused_embedded::<AssetConfigTxnFields>(value, ctx, "AssetConfigTxnFields", "Heartbeat")?;
-            o.unused_embedded::<AssetTransferTxnFields>(value, ctx, "AssetTransferTxnFields", "Heartbeat")?;
-            o.unused_embedded::<AssetFreezeTxnFields>(value, ctx, "AssetFreezeTxnFields", "Heartbeat")?;
-            o.unused_embedded::<ApplicationCallTxnFields>(value, ctx, "ApplicationCallTxnFields", "Heartbeat")?;
-            o.unused_embedded::<StateProofTxnFields>(value, ctx, "StateProofTxnFields", "Heartbeat")?;
-            return Ok(TransactionFields::Heartbeat(o.or_zero("hb")?));
-        }
-        Ok(TransactionFields::Unknown { r#type: tag, raw: value.map_without(&["type", "fee", "fv", "gen", "gh", "grp", "lv", "lx", "note", "rekey", "snd"]) })
     }
 
     /// Encodes the union into `o`.
     pub(crate) fn to_wire_fields(&self, o: &mut WireObjectBuilder) {
         match self {
             TransactionFields::Payment(v) => {
-                o.set_if_non_zero("type", &TransactionType::PAYMENT);
+                o.set_if_non_zero("type", &TransactionType::Payment);
                 o.embed(v);
             }
             TransactionFields::KeyRegistration(v) => {
-                o.set_if_non_zero("type", &TransactionType::KEY_REGISTRATION);
+                o.set_if_non_zero("type", &TransactionType::KeyRegistration);
                 o.embed(v);
             }
             TransactionFields::AssetConfig(v) => {
-                o.set_if_non_zero("type", &TransactionType::ASSET_CONFIG);
+                o.set_if_non_zero("type", &TransactionType::AssetConfig);
                 o.embed(v);
             }
             TransactionFields::AssetTransfer(v) => {
-                o.set_if_non_zero("type", &TransactionType::ASSET_TRANSFER);
+                o.set_if_non_zero("type", &TransactionType::AssetTransfer);
                 o.embed(v);
             }
             TransactionFields::AssetFreeze(v) => {
-                o.set_if_non_zero("type", &TransactionType::ASSET_FREEZE);
+                o.set_if_non_zero("type", &TransactionType::AssetFreeze);
                 o.embed(v);
             }
             TransactionFields::ApplicationCall(v) => {
-                o.set_if_non_zero("type", &TransactionType::APPLICATION_CALL);
+                o.set_if_non_zero("type", &TransactionType::ApplicationCall);
                 o.embed(v);
             }
             TransactionFields::StateProof(v) => {
-                o.set_if_non_zero("type", &TransactionType::STATE_PROOF);
+                o.set_if_non_zero("type", &TransactionType::StateProof);
                 o.embed(v);
             }
             TransactionFields::Heartbeat(v) => {
-                o.set_if_non_zero("type", &TransactionType::HEARTBEAT);
+                o.set_if_non_zero("type", &TransactionType::Heartbeat);
                 o.set_if_non_zero("hb", v);
             }
             TransactionFields::Unknown { r#type: tag, raw } => {
@@ -191,14 +193,14 @@ impl TransactionFields {
     /// Whether every field of the union is zero, so that it encodes as nothing.
     pub(crate) fn fields_are_zero(&self) -> bool {
         match self {
-            TransactionFields::Payment(v) => TransactionType::PAYMENT.is_wire_zero() && v.is_wire_zero(),
-            TransactionFields::KeyRegistration(v) => TransactionType::KEY_REGISTRATION.is_wire_zero() && v.is_wire_zero(),
-            TransactionFields::AssetConfig(v) => TransactionType::ASSET_CONFIG.is_wire_zero() && v.is_wire_zero(),
-            TransactionFields::AssetTransfer(v) => TransactionType::ASSET_TRANSFER.is_wire_zero() && v.is_wire_zero(),
-            TransactionFields::AssetFreeze(v) => TransactionType::ASSET_FREEZE.is_wire_zero() && v.is_wire_zero(),
-            TransactionFields::ApplicationCall(v) => TransactionType::APPLICATION_CALL.is_wire_zero() && v.is_wire_zero(),
-            TransactionFields::StateProof(v) => TransactionType::STATE_PROOF.is_wire_zero() && v.is_wire_zero(),
-            TransactionFields::Heartbeat(v) => TransactionType::HEARTBEAT.is_wire_zero() && v.is_wire_zero(),
+            TransactionFields::Payment(v) => TransactionType::Payment.is_wire_zero() && v.is_wire_zero(),
+            TransactionFields::KeyRegistration(v) => TransactionType::KeyRegistration.is_wire_zero() && v.is_wire_zero(),
+            TransactionFields::AssetConfig(v) => TransactionType::AssetConfig.is_wire_zero() && v.is_wire_zero(),
+            TransactionFields::AssetTransfer(v) => TransactionType::AssetTransfer.is_wire_zero() && v.is_wire_zero(),
+            TransactionFields::AssetFreeze(v) => TransactionType::AssetFreeze.is_wire_zero() && v.is_wire_zero(),
+            TransactionFields::ApplicationCall(v) => TransactionType::ApplicationCall.is_wire_zero() && v.is_wire_zero(),
+            TransactionFields::StateProof(v) => TransactionType::StateProof.is_wire_zero() && v.is_wire_zero(),
+            TransactionFields::Heartbeat(v) => TransactionType::Heartbeat.is_wire_zero() && v.is_wire_zero(),
             TransactionFields::Unknown { r#type: tag, raw } => tag.is_wire_zero() && raw.is_empty_map(),
         }
     }

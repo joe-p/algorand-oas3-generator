@@ -7,33 +7,56 @@ use algorand_protocol::*;
 
 /// What account information leaves out.
 ///
-/// Values not listed here are kept as they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AccountInformationExclude(pub std::borrow::Cow<'static, str>);
+/// A value not listed here decodes as `Unknown`, which keeps it; `new` gives a value's case.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AccountInformationExclude {
+    /// Asset holdings, application local state, and the parameters of created assets and applications.
+    All,
+    /// Nothing.
+    None,
+    /// The parameters of created applications, so that only their IDs are returned.
+    CreatedAppsParams,
+    /// The parameters of created assets, so that only their IDs are returned.
+    CreatedAssetsParams,
+    /// A value not listed here, kept as it is.
+    Unknown(String),
+}
+
+/// The zero value, the empty string.
+impl Default for AccountInformationExclude {
+    fn default() -> Self {
+        AccountInformationExclude::Unknown(String::new())
+    }
+}
 
 impl AccountInformationExclude {
-    /// Asset holdings, application local state, and the parameters of created assets and applications.
-    pub const ALL: AccountInformationExclude = AccountInformationExclude(std::borrow::Cow::Borrowed("all"));
-    /// Nothing.
-    pub const NONE: AccountInformationExclude = AccountInformationExclude(std::borrow::Cow::Borrowed("none"));
-    /// The parameters of created applications, so that only their IDs are returned.
-    pub const CREATED_APPS_PARAMS: AccountInformationExclude = AccountInformationExclude(std::borrow::Cow::Borrowed("created-apps-params"));
-    /// The parameters of created assets, so that only their IDs are returned.
-    pub const CREATED_ASSETS_PARAMS: AccountInformationExclude = AccountInformationExclude(std::borrow::Cow::Borrowed("created-assets-params"));
-
-    /// A value, which need not be one listed here.
+    /// The case of a value, which need not be one listed here.
     pub fn new(value: impl Into<String>) -> Self {
-        AccountInformationExclude(std::borrow::Cow::Owned(value.into()))
+        let value = value.into();
+        match value.as_str() {
+            "all" => AccountInformationExclude::All,
+            "none" => AccountInformationExclude::None,
+            "created-apps-params" => AccountInformationExclude::CreatedAppsParams,
+            "created-assets-params" => AccountInformationExclude::CreatedAssetsParams,
+            _ => AccountInformationExclude::Unknown(value),
+        }
     }
 
+    /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
-        &self.0
+        match self {
+            AccountInformationExclude::All => "all",
+            AccountInformationExclude::None => "none",
+            AccountInformationExclude::CreatedAppsParams => "created-apps-params",
+            AccountInformationExclude::CreatedAssetsParams => "created-assets-params",
+            AccountInformationExclude::Unknown(value) => value,
+        }
     }
 }
 
 impl std::fmt::Display for AccountInformationExclude {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.as_str())
     }
 }
 
@@ -49,16 +72,16 @@ impl Wire for AccountInformationExclude {
     }
 
     fn to_wire(&self, _: WireContext) -> WireValue {
-        WireValue::String(self.0.to_string())
+        WireValue::String(self.as_str().to_owned())
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.0.is_empty()
+        self.as_str().is_empty()
     }
 }
 
 impl QueryValue for AccountInformationExclude {
     fn query_string(&self) -> String {
-        self.0.to_string()
+        self.as_str().to_owned()
     }
 }

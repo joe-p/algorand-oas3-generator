@@ -145,21 +145,26 @@ multisig merging.
 
 ## Enums
 
-`enum`, `intEnum`, `enumCaseName`, `writeEnum`, `writeIntEnum`.
+`enum`, `intEnum`, `enumVariantName`, `writeEnum`, `writeIntEnum`.
 
 - Open: unknown values decode and round-trip.
-- String enums have zero value `""`. Their constants are named after `x-enum-varnames` when present
-  (`ResourceRefType::ADDRESS` for `"d"`), else after the values. Integer enums take case names from `x-enum-varnames` (one per
-  value, required) and docs from `x-enum-descriptions` (optional, same length). Their zero value
-  is the case whose value is 0 (`OnCompletion.NoOp`), so that case is omitted in canonical encoding.
+- String enums have zero value `""`. Their variants are named after `x-enum-varnames` when present
+  (`ResourceRefType::Address` for `"d"`), else after the values. Integer enums take variant names
+  from `x-enum-varnames` (one per value, required) and docs from `x-enum-descriptions` (optional,
+  same length). Their zero value is the case whose value is 0 (`OnCompletion::NoOp`), so that
+  case is omitted in canonical encoding.
 - Enums are top-level declarations. Two with the same name and values are one declaration. On a
   clash, a property enum is named owner + property and a parameter enum operation + parameter
   (`enumFallback`).
-- Case names: `close-to` → `CLOSE_TO`; leading digit → `V` prefix; empty → `EMPTY`. Rust's
-  screaming-case constants cannot clash with keywords or `Option`'s `None`/`Some`; check the
-  target's equivalents (a lower-camel scheme would need `none` → `noneValue`).
-- Rust enums are newtypes (`TransactionType(Cow<'static, str>)`, `OnCompletion(u64)`) with
-  associated constants; an integer enum's `Display` uses the `x-enum-varnames` name.
+- Variant names: `close-to` → `CloseTo`; leading digit → `V` prefix; empty → `Empty`; `Self` →
+  `Self_`; `Unknown` is reserved and an error. Upper-camel variants cannot clash with Rust's
+  lowercase keywords, and generated code always qualifies them (`TransactionType::None` would
+  not shadow `Option::None`); check the target's equivalents.
+- Rust enums are real enums with `Unknown(String)` or `Unknown(<int>)` for unlisted values, so
+  they can be matched; `new` maps a value to its variant (so `Unknown` never holds a listed
+  value after decoding), `as_str`/`value` give it back, and an integer enum's `Display` uses
+  the `x-enum-varnames` name. `Default` is the variant for `""`/0, else `Unknown` holding it.
+  Union decoders `match` on the tag enum.
 - Duplicate case names or values are errors.
 
 ## Exclusive properties

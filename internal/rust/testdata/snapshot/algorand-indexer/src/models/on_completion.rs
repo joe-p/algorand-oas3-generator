@@ -16,31 +16,58 @@ use algorand_protocol::runtime::*;
 /// * update
 /// * delete
 ///
-/// Values not listed here are kept as they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct OnCompletion(pub std::borrow::Cow<'static, str>);
+/// A value not listed here decodes as `Unknown`, which keeps it; `new` gives a value's case.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OnCompletion {
+    Noop,
+    Optin,
+    Closeout,
+    Clear,
+    Update,
+    Delete,
+    /// A value not listed here, kept as it is.
+    Unknown(String),
+}
+
+/// The zero value, the empty string.
+impl Default for OnCompletion {
+    fn default() -> Self {
+        OnCompletion::Unknown(String::new())
+    }
+}
 
 impl OnCompletion {
-    pub const NOOP: OnCompletion = OnCompletion(std::borrow::Cow::Borrowed("noop"));
-    pub const OPTIN: OnCompletion = OnCompletion(std::borrow::Cow::Borrowed("optin"));
-    pub const CLOSEOUT: OnCompletion = OnCompletion(std::borrow::Cow::Borrowed("closeout"));
-    pub const CLEAR: OnCompletion = OnCompletion(std::borrow::Cow::Borrowed("clear"));
-    pub const UPDATE: OnCompletion = OnCompletion(std::borrow::Cow::Borrowed("update"));
-    pub const DELETE: OnCompletion = OnCompletion(std::borrow::Cow::Borrowed("delete"));
-
-    /// A value, which need not be one listed here.
+    /// The case of a value, which need not be one listed here.
     pub fn new(value: impl Into<String>) -> Self {
-        OnCompletion(std::borrow::Cow::Owned(value.into()))
+        let value = value.into();
+        match value.as_str() {
+            "noop" => OnCompletion::Noop,
+            "optin" => OnCompletion::Optin,
+            "closeout" => OnCompletion::Closeout,
+            "clear" => OnCompletion::Clear,
+            "update" => OnCompletion::Update,
+            "delete" => OnCompletion::Delete,
+            _ => OnCompletion::Unknown(value),
+        }
     }
 
+    /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
-        &self.0
+        match self {
+            OnCompletion::Noop => "noop",
+            OnCompletion::Optin => "optin",
+            OnCompletion::Closeout => "closeout",
+            OnCompletion::Clear => "clear",
+            OnCompletion::Update => "update",
+            OnCompletion::Delete => "delete",
+            OnCompletion::Unknown(value) => value,
+        }
     }
 }
 
 impl std::fmt::Display for OnCompletion {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.as_str())
     }
 }
 
@@ -56,16 +83,16 @@ impl Wire for OnCompletion {
     }
 
     fn to_wire(&self, _: WireContext) -> WireValue {
-        WireValue::String(self.0.to_string())
+        WireValue::String(self.as_str().to_owned())
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.0.is_empty()
+        self.as_str().is_empty()
     }
 }
 
 impl QueryValue for OnCompletion {
     fn query_string(&self) -> String {
-        self.0.to_string()
+        self.as_str().to_owned()
     }
 }

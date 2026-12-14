@@ -7,27 +7,44 @@ use algorand_protocol::*;
 
 /// What application boxes adds to each box.
 ///
-/// Values not listed here are kept as they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct BoxesInclude(pub std::borrow::Cow<'static, str>);
+/// A value not listed here decodes as `Unknown`, which keeps it; `new` gives a value's case.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum BoxesInclude {
+    /// The box's value.
+    Values,
+    /// A value not listed here, kept as it is.
+    Unknown(String),
+}
+
+/// The zero value, the empty string.
+impl Default for BoxesInclude {
+    fn default() -> Self {
+        BoxesInclude::Unknown(String::new())
+    }
+}
 
 impl BoxesInclude {
-    /// The box's value.
-    pub const VALUES: BoxesInclude = BoxesInclude(std::borrow::Cow::Borrowed("values"));
-
-    /// A value, which need not be one listed here.
+    /// The case of a value, which need not be one listed here.
     pub fn new(value: impl Into<String>) -> Self {
-        BoxesInclude(std::borrow::Cow::Owned(value.into()))
+        let value = value.into();
+        match value.as_str() {
+            "values" => BoxesInclude::Values,
+            _ => BoxesInclude::Unknown(value),
+        }
     }
 
+    /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
-        &self.0
+        match self {
+            BoxesInclude::Values => "values",
+            BoxesInclude::Unknown(value) => value,
+        }
     }
 }
 
 impl std::fmt::Display for BoxesInclude {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.as_str())
     }
 }
 
@@ -43,16 +60,16 @@ impl Wire for BoxesInclude {
     }
 
     fn to_wire(&self, _: WireContext) -> WireValue {
-        WireValue::String(self.0.to_string())
+        WireValue::String(self.as_str().to_owned())
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.0.is_empty()
+        self.as_str().is_empty()
     }
 }
 
 impl QueryValue for BoxesInclude {
     fn query_string(&self) -> String {
-        self.0.to_string()
+        self.as_str().to_owned()
     }
 }

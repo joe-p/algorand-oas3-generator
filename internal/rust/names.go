@@ -105,12 +105,6 @@ func snake(s string) string {
 	return strings.ToLower(strings.Join(camelWords(s), "_"))
 }
 
-// screaming converts an upper camel name to upper snake case, the case of associated
-// constants: "NoOp" becomes "NO_OP".
-func screaming(s string) string {
-	return strings.ToUpper(strings.Join(camelWords(s), "_"))
-}
-
 // ident escapes a name for use as an identifier.
 func ident(name string) string {
 	switch {
@@ -128,18 +122,26 @@ func bareIdent(name string) string { return strings.TrimPrefix(name, "r#") }
 // validIdent reports whether a name, without a raw prefix, is a valid identifier.
 func validIdent(name string) bool { return identRE.MatchString(bareIdent(name)) }
 
-// enumCaseName returns the name of the associated constant for an enum value, such as "PAY"
-// for "pay" and "CLOSE_TO" for "close-to".
-func enumCaseName(value string) string {
-	name := screaming(upperCamel(value))
+// enumVariantName returns the variant name for an enum value, or for its x-enum-varnames name:
+// "Pay" for "pay", "CloseTo" for "close-to", and "NoOp" for "NoOp". An empty value is "Empty",
+// a leading digit gets a "V" prefix, and "Self", which cannot be a variant, is "Self_".
+func enumVariantName(value string) string {
+	name := upperCamel(value)
 	if name == "" {
-		name = "EMPTY"
+		name = "Empty"
 	}
 	if unicode.IsDigit([]rune(name)[0]) {
 		name = "V" + name
 	}
+	if unrawable[name] {
+		name += "_"
+	}
 	return name
 }
+
+// unknownVariant is the variant of a generated enum or tagged union that holds a value it does
+// not list.
+const unknownVariant = "Unknown"
 
 // docComment formats a description as a /// comment at the given indentation, or returns ""
 // for an empty description. rustdoc runs indented and fenced code blocks as doctests, so lines

@@ -24,10 +24,10 @@ impl Signature {
     /// The kind of the value, which is the key it is encoded under.
     pub fn sig_type(&self) -> SigType {
         match self {
-            Signature::Sig(_) => SigType::SIG,
-            Signature::Msig(_) => SigType::MSIG,
-            Signature::Lsig(_) => SigType::LSIG,
-            Signature::Pqsig(_) => SigType::PQSIG,
+            Signature::Sig(_) => SigType::Sig,
+            Signature::Msig(_) => SigType::Msig,
+            Signature::Lsig(_) => SigType::Lsig,
+            Signature::Pqsig(_) => SigType::Pqsig,
         }
     }
 

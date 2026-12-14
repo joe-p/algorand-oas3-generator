@@ -6,24 +6,55 @@ use super::*;
 use crate::runtime::*;
 
 /// The action that a delta performs on a key in a key/value store.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DeltaAction(pub u64);
+///
+/// A value not listed here decodes as `Unknown`, which keeps it; `new` gives a value's case.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DeltaAction {
+    /// Stores a byte slice at the key.
+    SetBytes,
+    /// Stores a uint at the key.
+    SetUint,
+    /// Deletes the key.
+    Delete,
+    /// A value not listed here, kept as it is.
+    Unknown(u64),
+}
+
+/// The zero value, 0.
+impl Default for DeltaAction {
+    fn default() -> Self {
+        DeltaAction::Unknown(0)
+    }
+}
 
 impl DeltaAction {
-    /// Stores a byte slice at the key.
-    pub const SET_BYTES: DeltaAction = DeltaAction(1);
-    /// Stores a uint at the key.
-    pub const SET_UINT: DeltaAction = DeltaAction(2);
-    /// Deletes the key.
-    pub const DELETE: DeltaAction = DeltaAction(3);
+    /// The case of a value, which need not be one listed here.
+    pub fn new(value: u64) -> Self {
+        match value {
+            1 => DeltaAction::SetBytes,
+            2 => DeltaAction::SetUint,
+            3 => DeltaAction::Delete,
+            _ => DeltaAction::Unknown(value),
+        }
+    }
+
+    /// The value, as it is encoded.
+    pub fn value(&self) -> u64 {
+        match self {
+            DeltaAction::SetBytes => 1,
+            DeltaAction::SetUint => 2,
+            DeltaAction::Delete => 3,
+            DeltaAction::Unknown(value) => *value,
+        }
+    }
 
     /// The value's name, such as "SetBytes", or `None` for a value not listed here.
     pub fn name(&self) -> Option<&'static str> {
-        match self.0 {
-            1 => Some("SetBytes"),
-            2 => Some("SetUint"),
-            3 => Some("Delete"),
-            _ => None,
+        match self {
+            DeltaAction::SetBytes => Some("SetBytes"),
+            DeltaAction::SetUint => Some("SetUint"),
+            DeltaAction::Delete => Some("Delete"),
+            DeltaAction::Unknown(_) => None,
         }
     }
 }
@@ -33,27 +64,27 @@ impl std::fmt::Display for DeltaAction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.name() {
             Some(name) => f.write_str(name),
-            None => write!(f, "{}", self.0),
+            None => write!(f, "{}", self.value()),
         }
     }
 }
 
 impl Wire for DeltaAction {
     fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
-        Ok(DeltaAction(u64::from_wire(value, ctx)?))
+        Ok(Self::new(u64::from_wire(value, ctx)?))
     }
 
     fn to_wire(&self, ctx: WireContext) -> WireValue {
-        self.0.to_wire(ctx)
+        self.value().to_wire(ctx)
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.0 == 0
+        self.value() == 0
     }
 }
 
 impl QueryValue for DeltaAction {
     fn query_string(&self) -> String {
-        self.0.to_string()
+        self.value().to_string()
     }
 }

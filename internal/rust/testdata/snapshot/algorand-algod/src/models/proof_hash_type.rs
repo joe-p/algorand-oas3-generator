@@ -7,29 +7,48 @@ use algorand_protocol::*;
 
 /// The hash function of a transaction proof.
 ///
-/// Values not listed here are kept as they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ProofHashType(pub std::borrow::Cow<'static, str>);
+/// A value not listed here decodes as `Unknown`, which keeps it; `new` gives a value's case.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ProofHashType {
+    /// SHA-512/256.
+    Sha512256,
+    /// SHA-256.
+    Sha256,
+    /// A value not listed here, kept as it is.
+    Unknown(String),
+}
+
+/// The zero value, the empty string.
+impl Default for ProofHashType {
+    fn default() -> Self {
+        ProofHashType::Unknown(String::new())
+    }
+}
 
 impl ProofHashType {
-    /// SHA-512/256.
-    pub const SHA512256: ProofHashType = ProofHashType(std::borrow::Cow::Borrowed("sha512_256"));
-    /// SHA-256.
-    pub const SHA256: ProofHashType = ProofHashType(std::borrow::Cow::Borrowed("sha256"));
-
-    /// A value, which need not be one listed here.
+    /// The case of a value, which need not be one listed here.
     pub fn new(value: impl Into<String>) -> Self {
-        ProofHashType(std::borrow::Cow::Owned(value.into()))
+        let value = value.into();
+        match value.as_str() {
+            "sha512_256" => ProofHashType::Sha512256,
+            "sha256" => ProofHashType::Sha256,
+            _ => ProofHashType::Unknown(value),
+        }
     }
 
+    /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
-        &self.0
+        match self {
+            ProofHashType::Sha512256 => "sha512_256",
+            ProofHashType::Sha256 => "sha256",
+            ProofHashType::Unknown(value) => value,
+        }
     }
 }
 
 impl std::fmt::Display for ProofHashType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.as_str())
     }
 }
 
@@ -45,16 +64,16 @@ impl Wire for ProofHashType {
     }
 
     fn to_wire(&self, _: WireContext) -> WireValue {
-        WireValue::String(self.0.to_string())
+        WireValue::String(self.as_str().to_owned())
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.0.is_empty()
+        self.as_str().is_empty()
     }
 }
 
 impl QueryValue for ProofHashType {
     fn query_string(&self) -> String {
-        self.0.to_string()
+        self.as_str().to_owned()
     }
 }

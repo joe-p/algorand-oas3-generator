@@ -7,28 +7,49 @@ use algorand_protocol::runtime::*;
 
 /// Combine with the address parameter to define what type of address to search for.
 ///
-/// Values not listed here are kept as they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AddressRole(pub std::borrow::Cow<'static, str>);
+/// A value not listed here decodes as `Unknown`, which keeps it; `new` gives a value's case.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AddressRole {
+    Sender,
+    Receiver,
+    FreezeTarget,
+    /// A value not listed here, kept as it is.
+    Unknown(String),
+}
+
+/// The zero value, the empty string.
+impl Default for AddressRole {
+    fn default() -> Self {
+        AddressRole::Unknown(String::new())
+    }
+}
 
 impl AddressRole {
-    pub const SENDER: AddressRole = AddressRole(std::borrow::Cow::Borrowed("sender"));
-    pub const RECEIVER: AddressRole = AddressRole(std::borrow::Cow::Borrowed("receiver"));
-    pub const FREEZE_TARGET: AddressRole = AddressRole(std::borrow::Cow::Borrowed("freeze-target"));
-
-    /// A value, which need not be one listed here.
+    /// The case of a value, which need not be one listed here.
     pub fn new(value: impl Into<String>) -> Self {
-        AddressRole(std::borrow::Cow::Owned(value.into()))
+        let value = value.into();
+        match value.as_str() {
+            "sender" => AddressRole::Sender,
+            "receiver" => AddressRole::Receiver,
+            "freeze-target" => AddressRole::FreezeTarget,
+            _ => AddressRole::Unknown(value),
+        }
     }
 
+    /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
-        &self.0
+        match self {
+            AddressRole::Sender => "sender",
+            AddressRole::Receiver => "receiver",
+            AddressRole::FreezeTarget => "freeze-target",
+            AddressRole::Unknown(value) => value,
+        }
     }
 }
 
 impl std::fmt::Display for AddressRole {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.as_str())
     }
 }
 
@@ -44,16 +65,16 @@ impl Wire for AddressRole {
     }
 
     fn to_wire(&self, _: WireContext) -> WireValue {
-        WireValue::String(self.0.to_string())
+        WireValue::String(self.as_str().to_owned())
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.0.is_empty()
+        self.as_str().is_empty()
     }
 }
 
 impl QueryValue for AddressRole {
     fn query_string(&self) -> String {
-        self.0.to_string()
+        self.as_str().to_owned()
     }
 }

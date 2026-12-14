@@ -7,33 +7,56 @@ use crate::runtime::*;
 
 /// The kind of signature that authorizes an account's transactions.
 ///
-/// Values not listed here are kept as they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SigType(pub std::borrow::Cow<'static, str>);
+/// A value not listed here decodes as `Unknown`, which keeps it; `new` gives a value's case.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SigType {
+    /// An Ed25519 signature.
+    Sig,
+    /// A multisignature.
+    Msig,
+    /// A logic signature.
+    Lsig,
+    /// A salted-key signature, which is tagged with its signature scheme.
+    Pqsig,
+    /// A value not listed here, kept as it is.
+    Unknown(String),
+}
+
+/// The zero value, the empty string.
+impl Default for SigType {
+    fn default() -> Self {
+        SigType::Unknown(String::new())
+    }
+}
 
 impl SigType {
-    /// An Ed25519 signature.
-    pub const SIG: SigType = SigType(std::borrow::Cow::Borrowed("sig"));
-    /// A multisignature.
-    pub const MSIG: SigType = SigType(std::borrow::Cow::Borrowed("msig"));
-    /// A logic signature.
-    pub const LSIG: SigType = SigType(std::borrow::Cow::Borrowed("lsig"));
-    /// A salted-key signature, which is tagged with its signature scheme.
-    pub const PQSIG: SigType = SigType(std::borrow::Cow::Borrowed("pqsig"));
-
-    /// A value, which need not be one listed here.
+    /// The case of a value, which need not be one listed here.
     pub fn new(value: impl Into<String>) -> Self {
-        SigType(std::borrow::Cow::Owned(value.into()))
+        let value = value.into();
+        match value.as_str() {
+            "sig" => SigType::Sig,
+            "msig" => SigType::Msig,
+            "lsig" => SigType::Lsig,
+            "pqsig" => SigType::Pqsig,
+            _ => SigType::Unknown(value),
+        }
     }
 
+    /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
-        &self.0
+        match self {
+            SigType::Sig => "sig",
+            SigType::Msig => "msig",
+            SigType::Lsig => "lsig",
+            SigType::Pqsig => "pqsig",
+            SigType::Unknown(value) => value,
+        }
     }
 }
 
 impl std::fmt::Display for SigType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.as_str())
     }
 }
 
@@ -49,16 +72,16 @@ impl Wire for SigType {
     }
 
     fn to_wire(&self, _: WireContext) -> WireValue {
-        WireValue::String(self.0.to_string())
+        WireValue::String(self.as_str().to_owned())
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.0.is_empty()
+        self.as_str().is_empty()
     }
 }
 
 impl QueryValue for SigType {
     fn query_string(&self) -> String {
-        self.0.to_string()
+        self.as_str().to_owned()
     }
 }

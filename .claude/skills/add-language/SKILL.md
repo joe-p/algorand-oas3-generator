@@ -50,7 +50,7 @@ Each one is a decision Rust had to make:
 | Byte array vs generic array encoding | `Bytes` newtype over `Vec<u8>` (a blanket `Vec<T>` impl cannot encode bin) |
 | Byte string that may be invalid UTF-8 | `ByteString` |
 | Address, BlockHash, SHA-512/256 digest types | `Address`, `BlockHash`, `Sha512_256Digest` |
-| Open enums (accept unknown values) | Newtypes with associated constants (`TransactionType::PAYMENT`, `OnCompletion::NO_OP`) |
+| Open enums (accept unknown values) | Rust enums with an `Unknown` variant (`TransactionType::Payment`, `OnCompletion::Unknown(9)`) |
 | Optional vs zero-default fields | `Option<T>` vs `T` with `Default` |
 | Optional operation parameters | Generated `<Operation>Params` struct as last argument (no default arguments) |
 | Async HTTP with a replaceable transport | `HttpTransport` trait with boxed futures; `reqwest` behind a feature |

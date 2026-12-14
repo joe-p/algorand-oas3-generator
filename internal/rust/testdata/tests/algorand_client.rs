@@ -182,7 +182,7 @@ mod canonical_models {
         };
         let msig = MultisigSignature { version: 1, threshold: 1, ..Default::default() };
         let stxn = SignedTransaction { signature: Some(Signature::Msig(msig)), transaction: txn, ..Default::default() };
-        assert_eq!(stxn.signature.as_ref().unwrap().sig_type(), SigType::MSIG);
+        assert_eq!(stxn.signature.as_ref().unwrap().sig_type(), SigType::Msig);
         let WireValue::Map(mut entries) = WireValue::from_msgpack(&stxn.encode(WireFormat::Msgpack)).unwrap() else {
             panic!("not a map");
         };
@@ -208,7 +208,7 @@ mod canonical_models {
     fn access_entries_reference_at_most_one_resource() {
         // An empty entry is valid: it adds box quota.
         let holding = Resource::Holding(HoldingRef { address: 1, asset: 2 });
-        assert_eq!(holding.resource_ref_type(), ResourceRefType::HOLDING);
+        assert_eq!(holding.resource_ref_type(), ResourceRefType::Holding);
         let access = vec![
             ResourceRef { resource: Some(Resource::Address(address(3))) },
             ResourceRef { resource: Some(Resource::Asset(7)) },
@@ -238,7 +238,7 @@ mod canonical_models {
         let contract = LogicSignature { logic: Bytes(vec![1, 32, 1, 1, 34]), ..Default::default() };
         let msig = MultisigSignature { version: 1, threshold: 1, ..Default::default() };
         let delegated = LogicSignature { delegation: Some(Delegation::Lmsig(msig)), ..contract.clone() };
-        assert_eq!(delegated.delegation.as_ref().unwrap().logic_sig_delegation_type(), LogicSigDelegationType::LMSIG);
+        assert_eq!(delegated.delegation.as_ref().unwrap().logic_sig_delegation_type(), LogicSigDelegationType::Lmsig);
         for lsig in [&contract, &delegated] {
             for format in [WireFormat::Msgpack, WireFormat::Json] {
                 assert_eq!(&LogicSignature::decode(&lsig.encode(format), format).unwrap(), lsig);
@@ -268,14 +268,23 @@ mod canonical_models {
             assert_eq!(ValueDelta::decode(&delta.encode(WireFormat::Msgpack), WireFormat::Msgpack).unwrap(), delta);
             assert!(!delta.is_wire_zero());
         }
-        assert_eq!(ValueDelta::Delete.delta_action(), DeltaAction::DELETE);
+        assert_eq!(ValueDelta::Delete.delta_action(), DeltaAction::Delete);
+
+        // Enums are Rust enums: a listed value is its variant, and any other is Unknown.
+        assert_eq!(TransactionType::new("pay"), TransactionType::Payment);
+        assert_eq!(TransactionType::from("future"), TransactionType::Unknown("future".into()));
+        assert_eq!(TransactionType::Payment.as_str(), "pay");
+        assert_eq!(TransactionType::default().as_str(), "");
+        assert_eq!(OnCompletion::new(5), OnCompletion::DeleteApplication);
+        assert_eq!((OnCompletion::OptIn.value(), OnCompletion::default()), (1, OnCompletion::NoOp));
+        assert_eq!(DeltaAction::default(), DeltaAction::Unknown(0));
 
         // An action not listed here keeps its other entries as they are, including unknown ones.
         let future = ValueDelta::decode(br#"{"at":9,"bs":"x","new":[1]}"#, WireFormat::Json).unwrap();
         let ValueDelta::Unknown { action, raw } = &future else {
             panic!("not Unknown: {:?}", future);
         };
-        assert_eq!(*action, DeltaAction(9));
+        assert_eq!(*action, DeltaAction::Unknown(9));
         assert_eq!(raw.get("bs"), Some(&WireValue::String("x".into())));
         assert_eq!(future.encode(WireFormat::Json), br#"{"at":9,"bs":"x","new":[1]}"#.to_vec());
         assert!(ValueDelta::default().is_wire_zero());
@@ -306,7 +315,7 @@ mod canonical_models {
         for format in [WireFormat::Msgpack, WireFormat::Json] {
             assert_eq!(Transaction::decode(&txn.encode(format), format).unwrap(), txn);
         }
-        assert_eq!(txn.fields.transaction_type(), TransactionType::ASSET_TRANSFER);
+        assert_eq!(txn.fields.transaction_type(), TransactionType::AssetTransfer);
 
         // A heartbeat's fields are nested under hb.
         let hb = Transaction {
@@ -351,7 +360,7 @@ mod canonical_models {
         let txn = Transaction::decode(br#"{"type":"pay"}"#, WireFormat::Json).unwrap();
         assert_eq!(txn.fields, TransactionFields::Payment(PaymentTxnFields::default()));
         assert_eq!(txn.header.sender, Address::ZERO);
-        assert_eq!(txn.fields.transaction_type(), TransactionType::PAYMENT);
+        assert_eq!(txn.fields.transaction_type(), TransactionType::Payment);
         let future = Transaction::decode(br#"{"type":"future"}"#, WireFormat::Json).unwrap();
         assert_eq!(future.fields.transaction_type().as_str(), "future");
     }
@@ -518,7 +527,7 @@ mod canonical_vectors {
 #[test]
 fn on_completion() {
     let mut call =
-        ApplicationCallTxnFields { on_completion: OnCompletion::OPT_IN, application_id: 7, ..Default::default() };
+        ApplicationCallTxnFields { on_completion: OnCompletion::OptIn, application_id: 7, ..Default::default() };
     let wire = |c: &ApplicationCallTxnFields| {
         let txn = Transaction { fields: TransactionFields::ApplicationCall(c.clone()), ..Default::default() };
         WireValue::from_msgpack(&txn.encode(WireFormat::Msgpack)).unwrap()
@@ -526,16 +535,16 @@ fn on_completion() {
     assert_eq!(wire(&call).get("apan"), Some(&WireValue::Uint(1)));
     assert_eq!(ApplicationCallTxnFields::decode(&call.encode(WireFormat::Msgpack), WireFormat::Msgpack).unwrap(), call);
     // NoOp is the zero value, so it is omitted.
-    call.on_completion = OnCompletion::NO_OP;
+    call.on_completion = OnCompletion::NoOp;
     assert_eq!(wire(&call).get("apan"), None);
     // A value not listed is kept.
     let future = Transaction::decode(br#"{"apan":9,"type":"appl"}"#, WireFormat::Json).unwrap();
     let TransactionFields::ApplicationCall(future) = future.fields else {
         panic!("not an application call");
     };
-    assert_eq!(future.on_completion.0, 9);
+    assert_eq!(future.on_completion, OnCompletion::Unknown(9));
     assert_eq!(future.on_completion.to_string(), "9");
-    assert_eq!(OnCompletion::DELETE_APPLICATION.to_string(), "DeleteApplication");
+    assert_eq!(OnCompletion::DeleteApplication.to_string(), "DeleteApplication");
 }
 
 #[test]
@@ -611,7 +620,7 @@ mod clients {
     fn json_operation_and_error() {
         let transport = StubTransport::new(404, br#"{"message": "no such account"}"#.to_vec());
         let client = AlgodClient::with_transport(transport.clone());
-        let params = AccountInformationParams { exclude: Some(vec![AccountInformationExclude::ALL]) };
+        let params = AccountInformationParams { exclude: Some(vec![AccountInformationExclude::All]) };
         match block_on(client.account_information(Address::ZERO, params)) {
             Err(Error::Api(e)) => {
                 assert_eq!(e.status, 404);
@@ -651,7 +660,7 @@ mod clients {
         let id: Sha512_256Digest = "XHZAISYS3IU6RDD65NYCUELPTXSUPODPAGAC7G3W22AD23WONZLA".parse().unwrap();
         let params = SearchForTransactionsParams {
             note_prefix: Some(Bytes(vec![1, 2])),
-            tx_type: Some(TxType::PAY),
+            tx_type: Some(TxType::Pay),
             txid: Some(id),
             ..Default::default()
         };

@@ -24,10 +24,10 @@ impl Delegation {
     /// The kind of the value, which is the key it is encoded under.
     pub fn logic_sig_delegation_type(&self) -> LogicSigDelegationType {
         match self {
-            Delegation::Sig(_) => LogicSigDelegationType::SIG,
-            Delegation::Msig(_) => LogicSigDelegationType::MSIG,
-            Delegation::Lmsig(_) => LogicSigDelegationType::LMSIG,
-            Delegation::Pqsig(_) => LogicSigDelegationType::PQSIG,
+            Delegation::Sig(_) => LogicSigDelegationType::Sig,
+            Delegation::Msig(_) => LogicSigDelegationType::Msig,
+            Delegation::Lmsig(_) => LogicSigDelegationType::Lmsig,
+            Delegation::Pqsig(_) => LogicSigDelegationType::Pqsig,
         }
     }
 

@@ -46,19 +46,19 @@ type structDecl struct {
 	fields    []field
 }
 
-// enumDecl is a generated open string enum.
+// enumDecl is a generated open string enum: a variant per value, and Unknown for any other.
 type enumDecl struct {
 	name   string
 	doc    string
 	values []string
-	// consts names each value's constant, from x-enum-varnames or the value itself.
-	consts []string
+	// variants names each value's variant, from x-enum-varnames or the value itself.
+	variants []string
 	// docs documents each value, from x-enum-descriptions, or is empty.
 	docs []string
 }
 
 // intEnumDecl is a generated open integer enum, from an integer schema with enum and
-// x-enum-varnames, such as OnCompletion.
+// x-enum-varnames, such as OnCompletion: a variant per value, and Unknown for any other.
 type intEnumDecl struct {
 	name    string
 	doc     string
@@ -68,9 +68,10 @@ type intEnumDecl struct {
 
 // intEnumCase is a named value of an intEnumDecl.
 type intEnumCase struct {
-	name  string // the name in x-enum-varnames, such as "NoOp"
-	value string // the value, such as "0"
-	doc   string // from x-enum-descriptions
+	name    string // the name in x-enum-varnames, such as "NoOp"
+	variant string // the Rust variant name, such as "NoOp"
+	value   string // the value, such as "0"
+	doc     string // from x-enum-descriptions
 }
 
 // unionDecl is a generated enum from x-algorand-exclusive: the properties of a protocol
@@ -88,10 +89,10 @@ type unionDecl struct {
 type unionCase struct {
 	key  string // the property's key, a value of the kind enum, such as "msig"
 	name string // the Rust variant name, such as "Msig"
-	// kindConst is the kind enum's constant for key, such as "MSIG".
-	kindConst string
-	typ       string // the Rust type of the property
-	doc       string // the kind enum's x-enum-descriptions entry, or the property's description
+	// kindVariant is the kind enum's variant for key, such as "Msig".
+	kindVariant string
+	typ         string // the Rust type of the property
+	doc         string // the kind enum's x-enum-descriptions entry, or the property's description
 }
 
 // taggedDecl is a generated enum from x-algorand-tagged: the part of a protocol structure whose
@@ -120,9 +121,9 @@ type taggedDecl struct {
 
 // taggedVariant is a case of a taggedDecl.
 type taggedVariant struct {
-	name     string // the Rust variant name, such as "SetBytes"
-	doc      string // the tag enum's x-enum-descriptions entry
-	tagConst string // the tag enum's constant, such as "SET_BYTES"
+	name       string // the Rust variant name, such as "SetBytes"
+	doc        string // the tag enum's x-enum-descriptions entry
+	tagVariant string // the tag enum's variant, such as "SetBytes"
 	// member indexes the member that the case holds, or is -1 for a case that holds none.
 	member int
 	// unused indexes the members that the case does not use, apart from the tag.
@@ -139,12 +140,9 @@ func (d *taggedDecl) hasEmbedded() bool {
 	return false
 }
 
-// otherVariant is the name of a taggedDecl's case for the tags it does not list, and rawMember
-// the name of its field holding the map's entries other than the tag.
-const (
-	otherVariant = "Unknown"
-	rawMember    = "raw"
-)
+// rawMember is the name of the field of a taggedDecl's Unknown case that holds the map's entries
+// other than the tag.
+const rawMember = "raw"
 
 type decl interface{ declName() string }
 
@@ -996,7 +994,7 @@ func (b *builder) exclusiveKeys(ext, s *spec.Obj, canonical bool, path string) (
 			return nil, fmt.Errorf("kinds %q and %q would both be named %s", prev, key, variant)
 		}
 		variants[variant] = key
-		c := unionCase{key: key, name: variant, kindConst: enumCaseName(named), doc: propertyDoc(props.Obj(key), b.root)}
+		c := unionCase{key: key, name: variant, kindVariant: enumVariantName(named), doc: propertyDoc(props.Obj(key), b.root)}
 		if i < len(descriptions) {
 			c.doc = fmt.Sprint(descriptions[i])
 		}
@@ -1140,7 +1138,7 @@ func (b *builder) taggedVariants(d *taggedDecl, ext, props *spec.Obj) error {
 	values, varnames, descriptions := enum.Arr("enum"), enum.Arr("x-enum-varnames"), enum.Arr("x-enum-descriptions")
 
 	used := map[int]bool{i: true}
-	variantNames := map[string]bool{otherVariant: true}
+	variantNames := map[string]bool{unknownVariant: true}
 	covered := map[int]bool{}
 	for _, v := range ext.Arr("variants") {
 		variant, ok := v.(*spec.Obj)
@@ -1166,7 +1164,7 @@ func (b *builder) taggedVariants(d *taggedDecl, ext, props *spec.Obj) error {
 		if pos < len(varnames) {
 			named = fmt.Sprint(varnames[pos])
 		}
-		tv := taggedVariant{name: upperCamel(named), tagConst: enumCaseName(named), member: -1}
+		tv := taggedVariant{name: enumVariantName(named), tagVariant: enumVariantName(named), member: -1}
 		if !validIdent(tv.name) || variantNames[tv.name] {
 			return fmt.Errorf("variant %s would be named %s, which is not an identifier or is taken", value, tv.name)
 		}
@@ -1299,16 +1297,16 @@ func (b *builder) enum(name, fallback string, s *spec.Obj, protocol bool) (strin
 				return "", fmt.Errorf("x-enum-varnames entry %v is not a name", varnames[i])
 			}
 		}
-		c := enumCaseName(constName)
-		if !validIdent(c) {
-			return "", fmt.Errorf("enum value %q would be named %s, which is not an identifier", str, c)
+		c := enumVariantName(constName)
+		if !validIdent(c) || c == unknownVariant {
+			return "", fmt.Errorf("enum value %q would be named %s, which is not an identifier or is %s", str, c, unknownVariant)
 		}
 		if prev, ok := seen[c]; ok {
 			return "", fmt.Errorf("enum values %q and %q would both be named %s", prev, str, c)
 		}
 		seen[c] = str
 		d.values = append(d.values, str)
-		d.consts = append(d.consts, c)
+		d.variants = append(d.variants, c)
 	}
 	docs := s.Arr("x-enum-descriptions")
 	if len(docs) != 0 && len(docs) != len(d.values) {
@@ -1319,7 +1317,7 @@ func (b *builder) enum(name, fallback string, s *spec.Obj, protocol bool) (strin
 	}
 	source := "enum (" + strings.Join(d.values, ", ") + ")"
 	if len(varnames) != 0 {
-		source = "enum (" + strings.Join(d.consts, ", ") + " = " + strings.Join(d.values, ", ") + ")"
+		source = "enum (" + strings.Join(d.variants, ", ") + " = " + strings.Join(d.values, ", ") + ")"
 	}
 	if prev, ok := b.sources[name]; (ok && prev != source || !validTypeName(name)) && fallback != "" {
 		d.name = fallback
@@ -1363,9 +1361,9 @@ func (b *builder) intEnum(name string, s *spec.Obj, protocol bool) (string, erro
 		if !ok || caseName == "" {
 			return "", fmt.Errorf("x-enum-varnames entry %v is not a name", names[i])
 		}
-		c := enumCaseName(caseName)
-		if !validIdent(c) {
-			return "", fmt.Errorf("enum name %q would be named %s, which is not an identifier", caseName, c)
+		c := enumVariantName(caseName)
+		if !validIdent(c) || c == unknownVariant {
+			return "", fmt.Errorf("enum name %q would be named %s, which is not an identifier or is %s", caseName, c, unknownVariant)
 		}
 		if prev, ok := seenCase[c]; ok {
 			return "", fmt.Errorf("enum names %q and %q would both be named %s", prev, caseName, c)
@@ -1374,7 +1372,7 @@ func (b *builder) intEnum(name string, s *spec.Obj, protocol bool) (string, erro
 			return "", fmt.Errorf("enum value %s is listed twice", value)
 		}
 		seenCase[c], seenValue[value] = caseName, true
-		ec := intEnumCase{name: caseName, value: value}
+		ec := intEnumCase{name: caseName, variant: c, value: value}
 		if len(docs) != 0 {
 			ec.doc = fmt.Sprint(docs[i])
 		}

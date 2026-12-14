@@ -7,33 +7,56 @@ use crate::runtime::*;
 
 /// The kind of signature that delegates an account's authority to a LogicSig program.
 ///
-/// Values not listed here are kept as they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LogicSigDelegationType(pub std::borrow::Cow<'static, str>);
+/// A value not listed here decodes as `Unknown`, which keeps it; `new` gives a value's case.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LogicSigDelegationType {
+    /// An Ed25519 signature of the program.
+    Sig,
+    /// A multisignature of the program. Consensus no longer accepts it; lmsig replaces it.
+    Msig,
+    /// A multisignature of the program and the multisig address, so that it cannot delegate another address with the same members.
+    Lmsig,
+    /// A salted-key signature of the program and the delegating address.
+    Pqsig,
+    /// A value not listed here, kept as it is.
+    Unknown(String),
+}
+
+/// The zero value, the empty string.
+impl Default for LogicSigDelegationType {
+    fn default() -> Self {
+        LogicSigDelegationType::Unknown(String::new())
+    }
+}
 
 impl LogicSigDelegationType {
-    /// An Ed25519 signature of the program.
-    pub const SIG: LogicSigDelegationType = LogicSigDelegationType(std::borrow::Cow::Borrowed("sig"));
-    /// A multisignature of the program. Consensus no longer accepts it; lmsig replaces it.
-    pub const MSIG: LogicSigDelegationType = LogicSigDelegationType(std::borrow::Cow::Borrowed("msig"));
-    /// A multisignature of the program and the multisig address, so that it cannot delegate another address with the same members.
-    pub const LMSIG: LogicSigDelegationType = LogicSigDelegationType(std::borrow::Cow::Borrowed("lmsig"));
-    /// A salted-key signature of the program and the delegating address.
-    pub const PQSIG: LogicSigDelegationType = LogicSigDelegationType(std::borrow::Cow::Borrowed("pqsig"));
-
-    /// A value, which need not be one listed here.
+    /// The case of a value, which need not be one listed here.
     pub fn new(value: impl Into<String>) -> Self {
-        LogicSigDelegationType(std::borrow::Cow::Owned(value.into()))
+        let value = value.into();
+        match value.as_str() {
+            "sig" => LogicSigDelegationType::Sig,
+            "msig" => LogicSigDelegationType::Msig,
+            "lmsig" => LogicSigDelegationType::Lmsig,
+            "pqsig" => LogicSigDelegationType::Pqsig,
+            _ => LogicSigDelegationType::Unknown(value),
+        }
     }
 
+    /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
-        &self.0
+        match self {
+            LogicSigDelegationType::Sig => "sig",
+            LogicSigDelegationType::Msig => "msig",
+            LogicSigDelegationType::Lmsig => "lmsig",
+            LogicSigDelegationType::Pqsig => "pqsig",
+            LogicSigDelegationType::Unknown(value) => value,
+        }
     }
 }
 
 impl std::fmt::Display for LogicSigDelegationType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.as_str())
     }
 }
 
@@ -49,16 +72,16 @@ impl Wire for LogicSigDelegationType {
     }
 
     fn to_wire(&self, _: WireContext) -> WireValue {
-        WireValue::String(self.0.to_string())
+        WireValue::String(self.as_str().to_owned())
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.0.is_empty()
+        self.as_str().is_empty()
     }
 }
 
 impl QueryValue for LogicSigDelegationType {
     fn query_string(&self) -> String {
-        self.0.to_string()
+        self.as_str().to_owned()
     }
 }

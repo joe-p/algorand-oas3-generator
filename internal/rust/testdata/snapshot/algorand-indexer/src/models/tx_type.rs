@@ -5,33 +5,64 @@ use super::*;
 #[allow(unused_imports)]
 use algorand_protocol::runtime::*;
 
-/// Values not listed here are kept as they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TxType(pub std::borrow::Cow<'static, str>);
+/// A value not listed here decodes as `Unknown`, which keeps it; `new` gives a value's case.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TxType {
+    Pay,
+    Keyreg,
+    Acfg,
+    Axfer,
+    Afrz,
+    Appl,
+    Stpf,
+    Hb,
+    /// A value not listed here, kept as it is.
+    Unknown(String),
+}
+
+/// The zero value, the empty string.
+impl Default for TxType {
+    fn default() -> Self {
+        TxType::Unknown(String::new())
+    }
+}
 
 impl TxType {
-    pub const PAY: TxType = TxType(std::borrow::Cow::Borrowed("pay"));
-    pub const KEYREG: TxType = TxType(std::borrow::Cow::Borrowed("keyreg"));
-    pub const ACFG: TxType = TxType(std::borrow::Cow::Borrowed("acfg"));
-    pub const AXFER: TxType = TxType(std::borrow::Cow::Borrowed("axfer"));
-    pub const AFRZ: TxType = TxType(std::borrow::Cow::Borrowed("afrz"));
-    pub const APPL: TxType = TxType(std::borrow::Cow::Borrowed("appl"));
-    pub const STPF: TxType = TxType(std::borrow::Cow::Borrowed("stpf"));
-    pub const HB: TxType = TxType(std::borrow::Cow::Borrowed("hb"));
-
-    /// A value, which need not be one listed here.
+    /// The case of a value, which need not be one listed here.
     pub fn new(value: impl Into<String>) -> Self {
-        TxType(std::borrow::Cow::Owned(value.into()))
+        let value = value.into();
+        match value.as_str() {
+            "pay" => TxType::Pay,
+            "keyreg" => TxType::Keyreg,
+            "acfg" => TxType::Acfg,
+            "axfer" => TxType::Axfer,
+            "afrz" => TxType::Afrz,
+            "appl" => TxType::Appl,
+            "stpf" => TxType::Stpf,
+            "hb" => TxType::Hb,
+            _ => TxType::Unknown(value),
+        }
     }
 
+    /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
-        &self.0
+        match self {
+            TxType::Pay => "pay",
+            TxType::Keyreg => "keyreg",
+            TxType::Acfg => "acfg",
+            TxType::Axfer => "axfer",
+            TxType::Afrz => "afrz",
+            TxType::Appl => "appl",
+            TxType::Stpf => "stpf",
+            TxType::Hb => "hb",
+            TxType::Unknown(value) => value,
+        }
     }
 }
 
 impl std::fmt::Display for TxType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.as_str())
     }
 }
 
@@ -47,16 +78,16 @@ impl Wire for TxType {
     }
 
     fn to_wire(&self, _: WireContext) -> WireValue {
-        WireValue::String(self.0.to_string())
+        WireValue::String(self.as_str().to_owned())
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.0.is_empty()
+        self.as_str().is_empty()
     }
 }
 
 impl QueryValue for TxType {
     fn query_string(&self) -> String {
-        self.0.to_string()
+        self.as_str().to_owned()
     }
 }

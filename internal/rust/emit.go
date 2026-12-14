@@ -71,66 +71,114 @@ func modelsModule(decls map[string]decl) string {
 	return b.String()
 }
 
+// writeIntEnum writes an open integer enum: a variant per value, named by x-enum-varnames, and
+// Unknown for any other value. Its zero value is the variant whose value is 0, if there is one.
 func writeIntEnum(b *strings.Builder, d *intEnumDecl) {
-	b.WriteString(docComment(d.doc, ""))
-	b.WriteString("#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]\n")
-	fmt.Fprintf(b, "pub struct %s(pub %s);\n\n", d.name, d.rawType)
-	fmt.Fprintf(b, "impl %s {\n", d.name)
-	for _, c := range d.cases {
-		b.WriteString(docComment(c.doc, "    "))
-		fmt.Fprintf(b, "    pub const %s: %s = %s(%s);\n", enumCaseName(c.name), d.name, d.name, c.value)
-	}
-	fmt.Fprintf(b, "\n    /// The value's name, such as %s, or `None` for a value not listed here.\n", rustString(d.cases[0].name))
-	b.WriteString("    pub fn name(&self) -> Option<&'static str> {\n        match self.0 {\n")
-	for _, c := range d.cases {
-		fmt.Fprintf(b, "            %s => Some(%s),\n", c.value, rustString(c.name))
-	}
-	b.WriteString("            _ => None,\n        }\n    }\n}\n\n")
-	b.WriteString("/// The value's name, or its number for a value not listed here.\n")
-	fmt.Fprintf(b, "impl std::fmt::Display for %s {\n", d.name)
-	b.WriteString("    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n")
-	b.WriteString("        match self.name() {\n            Some(name) => f.write_str(name),\n            None => write!(f, \"{}\", self.0),\n        }\n    }\n}\n\n")
-	fmt.Fprintf(b, "impl Wire for %s {\n", d.name)
-	b.WriteString("    fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {\n")
-	fmt.Fprintf(b, "        Ok(%s(%s::from_wire(value, ctx)?))\n    }\n\n", d.name, d.rawType)
-	b.WriteString("    fn to_wire(&self, ctx: WireContext) -> WireValue {\n        self.0.to_wire(ctx)\n    }\n\n")
-	b.WriteString("    fn is_wire_zero(&self) -> bool {\n        self.0 == 0\n    }\n}\n\n")
-	fmt.Fprintf(b, "impl QueryValue for %s {\n", d.name)
-	b.WriteString("    fn query_string(&self) -> String {\n        self.0.to_string()\n    }\n}\n")
-}
-
-func writeEnum(b *strings.Builder, d *enumDecl) {
-	const cow = "std::borrow::Cow"
 	b.WriteString(docComment(d.doc, ""))
 	if d.doc != "" {
 		b.WriteString("///\n")
 	}
-	b.WriteString("/// Values not listed here are kept as they are.\n")
-	b.WriteString("#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]\n")
-	fmt.Fprintf(b, "pub struct %s(pub %s<'static, str>);\n\n", d.name, cow)
+	fmt.Fprintf(b, "/// A value not listed here decodes as `%s`, which keeps it; `new` gives a value's case.\n", unknownVariant)
+	b.WriteString("#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\n")
+	fmt.Fprintf(b, "pub enum %s {\n", d.name)
+	zero := fmt.Sprintf("%s::%s(0)", d.name, unknownVariant)
+	for _, c := range d.cases {
+		b.WriteString(docComment(c.doc, "    "))
+		fmt.Fprintf(b, "    %s,\n", c.variant)
+		if c.value == "0" {
+			zero = d.name + "::" + c.variant
+		}
+	}
+	b.WriteString("    /// A value not listed here, kept as it is.\n")
+	fmt.Fprintf(b, "    %s(%s),\n}\n\n", unknownVariant, d.rawType)
+
+	b.WriteString("/// The zero value, 0.\n")
+	fmt.Fprintf(b, "impl Default for %s {\n    fn default() -> Self {\n        %s\n    }\n}\n\n", d.name, zero)
+
 	fmt.Fprintf(b, "impl %s {\n", d.name)
+	b.WriteString("    /// The case of a value, which need not be one listed here.\n")
+	fmt.Fprintf(b, "    pub fn new(value: %s) -> Self {\n        match value {\n", d.rawType)
+	for _, c := range d.cases {
+		fmt.Fprintf(b, "            %s => %s::%s,\n", c.value, d.name, c.variant)
+	}
+	fmt.Fprintf(b, "            _ => %s::%s(value),\n        }\n    }\n\n", d.name, unknownVariant)
+	b.WriteString("    /// The value, as it is encoded.\n")
+	fmt.Fprintf(b, "    pub fn value(&self) -> %s {\n        match self {\n", d.rawType)
+	for _, c := range d.cases {
+		fmt.Fprintf(b, "            %s::%s => %s,\n", d.name, c.variant, c.value)
+	}
+	fmt.Fprintf(b, "            %s::%s(value) => *value,\n        }\n    }\n\n", d.name, unknownVariant)
+	fmt.Fprintf(b, "    /// The value's name, such as %s, or `None` for a value not listed here.\n", rustString(d.cases[0].name))
+	b.WriteString("    pub fn name(&self) -> Option<&'static str> {\n        match self {\n")
+	for _, c := range d.cases {
+		fmt.Fprintf(b, "            %s::%s => Some(%s),\n", d.name, c.variant, rustString(c.name))
+	}
+	fmt.Fprintf(b, "            %s::%s(_) => None,\n        }\n    }\n}\n\n", d.name, unknownVariant)
+
+	b.WriteString("/// The value's name, or its number for a value not listed here.\n")
+	fmt.Fprintf(b, "impl std::fmt::Display for %s {\n", d.name)
+	b.WriteString("    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n")
+	b.WriteString("        match self.name() {\n            Some(name) => f.write_str(name),\n            None => write!(f, \"{}\", self.value()),\n        }\n    }\n}\n\n")
+	fmt.Fprintf(b, "impl Wire for %s {\n", d.name)
+	b.WriteString("    fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {\n")
+	fmt.Fprintf(b, "        Ok(Self::new(%s::from_wire(value, ctx)?))\n    }\n\n", d.rawType)
+	b.WriteString("    fn to_wire(&self, ctx: WireContext) -> WireValue {\n        self.value().to_wire(ctx)\n    }\n\n")
+	b.WriteString("    fn is_wire_zero(&self) -> bool {\n        self.value() == 0\n    }\n}\n\n")
+	fmt.Fprintf(b, "impl QueryValue for %s {\n", d.name)
+	b.WriteString("    fn query_string(&self) -> String {\n        self.value().to_string()\n    }\n}\n")
+}
+
+// writeEnum writes an open string enum: a variant per value, and Unknown for any other value.
+// Its zero value is the variant whose value is "", if there is one.
+func writeEnum(b *strings.Builder, d *enumDecl) {
+	b.WriteString(docComment(d.doc, ""))
+	if d.doc != "" {
+		b.WriteString("///\n")
+	}
+	fmt.Fprintf(b, "/// A value not listed here decodes as `%s`, which keeps it; `new` gives a value's case.\n", unknownVariant)
+	b.WriteString("#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\n")
+	fmt.Fprintf(b, "pub enum %s {\n", d.name)
+	zero := fmt.Sprintf("%s::%s(String::new())", d.name, unknownVariant)
 	for i, v := range d.values {
 		if i < len(d.docs) {
 			b.WriteString(docComment(d.docs[i], "    "))
 		}
-		fmt.Fprintf(b, "    pub const %s: %s = %s(%s::Borrowed(%s));\n", d.consts[i], d.name, d.name, cow, rustString(v))
+		fmt.Fprintf(b, "    %s,\n", d.variants[i])
+		if v == "" {
+			zero = d.name + "::" + d.variants[i]
+		}
 	}
-	if len(d.values) > 0 {
-		b.WriteString("\n")
+	b.WriteString("    /// A value not listed here, kept as it is.\n")
+	fmt.Fprintf(b, "    %s(String),\n}\n\n", unknownVariant)
+
+	b.WriteString("/// The zero value, the empty string.\n")
+	fmt.Fprintf(b, "impl Default for %s {\n    fn default() -> Self {\n        %s\n    }\n}\n\n", d.name, zero)
+
+	fmt.Fprintf(b, "impl %s {\n", d.name)
+	b.WriteString("    /// The case of a value, which need not be one listed here.\n")
+	b.WriteString("    pub fn new(value: impl Into<String>) -> Self {\n        let value = value.into();\n")
+	b.WriteString("        match value.as_str() {\n")
+	for i, v := range d.values {
+		fmt.Fprintf(b, "            %s => %s::%s,\n", rustString(v), d.name, d.variants[i])
 	}
-	b.WriteString("    /// A value, which need not be one listed here.\n")
-	fmt.Fprintf(b, "    pub fn new(value: impl Into<String>) -> Self {\n        %s(%s::Owned(value.into()))\n    }\n\n", d.name, cow)
-	b.WriteString("    pub fn as_str(&self) -> &str {\n        &self.0\n    }\n}\n\n")
+	fmt.Fprintf(b, "            _ => %s::%s(value),\n        }\n    }\n\n", d.name, unknownVariant)
+	b.WriteString("    /// The value, as it is encoded.\n")
+	b.WriteString("    pub fn as_str(&self) -> &str {\n        match self {\n")
+	for i, v := range d.values {
+		fmt.Fprintf(b, "            %s::%s => %s,\n", d.name, d.variants[i], rustString(v))
+	}
+	fmt.Fprintf(b, "            %s::%s(value) => value,\n        }\n    }\n}\n\n", d.name, unknownVariant)
+
 	fmt.Fprintf(b, "impl std::fmt::Display for %s {\n", d.name)
-	b.WriteString("    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n        f.write_str(&self.0)\n    }\n}\n\n")
+	b.WriteString("    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n        f.write_str(self.as_str())\n    }\n}\n\n")
 	fmt.Fprintf(b, "impl From<&str> for %s {\n    fn from(value: &str) -> Self {\n        Self::new(value)\n    }\n}\n\n", d.name)
 	fmt.Fprintf(b, "impl Wire for %s {\n", d.name)
 	b.WriteString("    fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {\n")
 	b.WriteString("        Ok(Self::new(String::from_wire(value, ctx)?))\n    }\n\n")
-	b.WriteString("    fn to_wire(&self, _: WireContext) -> WireValue {\n        WireValue::String(self.0.to_string())\n    }\n\n")
-	b.WriteString("    fn is_wire_zero(&self) -> bool {\n        self.0.is_empty()\n    }\n}\n\n")
+	b.WriteString("    fn to_wire(&self, _: WireContext) -> WireValue {\n        WireValue::String(self.as_str().to_owned())\n    }\n\n")
+	b.WriteString("    fn is_wire_zero(&self) -> bool {\n        self.as_str().is_empty()\n    }\n}\n\n")
 	fmt.Fprintf(b, "impl QueryValue for %s {\n", d.name)
-	b.WriteString("    fn query_string(&self) -> String {\n        self.0.to_string()\n    }\n}\n")
+	b.WriteString("    fn query_string(&self) -> String {\n        self.as_str().to_owned()\n    }\n}\n")
 }
 
 // writeUnion writes the enum of an x-algorand-exclusive property set. It is not a wire value of
@@ -153,7 +201,7 @@ func writeUnion(b *strings.Builder, d *unionDecl) {
 	fmt.Fprintf(b, "    /// The kind of the value, which is the key it is encoded under.\n")
 	fmt.Fprintf(b, "    pub fn %s(&self) -> %s {\n        match self {\n", ident(snake(d.kind)), d.kind)
 	for _, c := range d.cases {
-		fmt.Fprintf(b, "            %s::%s(_) => %s::%s,\n", d.name, c.name, d.kind, c.kindConst)
+		fmt.Fprintf(b, "            %s::%s(_) => %s::%s,\n", d.name, c.name, d.kind, c.kindVariant)
 	}
 	b.WriteString("        }\n    }\n\n")
 
@@ -211,7 +259,7 @@ func writeTagged(b *strings.Builder, d *taggedDecl) {
 		}
 	}
 	fmt.Fprintf(b, "    /// A value whose `%s` is not listed here, such as the zero value or a type added later.\n", tag.key)
-	fmt.Fprintf(b, "    %s {\n", otherVariant)
+	fmt.Fprintf(b, "    %s {\n", unknownVariant)
 	b.WriteString(docComment(tag.doc, "        "))
 	fmt.Fprintf(b, "        %s: %s,\n", tag.name, tag.typ)
 	b.WriteString("        /// The map's other entries, as they were decoded, which are encoded again as they are. They\n")
@@ -219,8 +267,8 @@ func writeTagged(b *strings.Builder, d *taggedDecl) {
 	fmt.Fprintf(b, "        %s: WireValue,\n", rawMember)
 	b.WriteString("    },\n}\n\n")
 
-	tagConst := func(v taggedVariant) string { return tag.typ + "::" + v.tagConst }
-	otherPattern := fmt.Sprintf("%s::%s { %s: tag, %s }", d.name, otherVariant, tag.name, rawMember)
+	tagConst := func(v taggedVariant) string { return tag.typ + "::" + v.tagVariant }
+	otherPattern := fmt.Sprintf("%s::%s { %s: tag, %s }", d.name, unknownVariant, tag.name, rawMember)
 	read := func(m field) string {
 		if m.embedded {
 			return fmt.Sprintf("%s::from_wire(value, ctx)?", m.typ)
@@ -238,9 +286,9 @@ func writeTagged(b *strings.Builder, d *taggedDecl) {
 		excluded = append(excluded, rustString(k))
 	}
 
-	fmt.Fprintf(b, "/// The zero value, every field zero, which is the %s case.\n", otherVariant)
+	fmt.Fprintf(b, "/// The zero value, every field zero, which is the %s case.\n", unknownVariant)
 	fmt.Fprintf(b, "impl Default for %s {\n    fn default() -> Self {\n", d.name)
-	fmt.Fprintf(b, "        %s::%s { %s: Default::default(), %s: WireValue::Map(Vec::new()) }\n", d.name, otherVariant, tag.name, rawMember)
+	fmt.Fprintf(b, "        %s::%s { %s: Default::default(), %s: WireValue::Map(Vec::new()) }\n", d.name, unknownVariant, tag.name, rawMember)
 	b.WriteString("    }\n}\n\n")
 
 	fmt.Fprintf(b, "impl %s {\n", d.name)
@@ -253,7 +301,7 @@ func writeTagged(b *strings.Builder, d *taggedDecl) {
 		}
 		fmt.Fprintf(b, "            %s => %s,\n", pattern, tagConst(v))
 	}
-	fmt.Fprintf(b, "            %s::%s { %s, .. } => %s.clone(),\n", d.name, otherVariant, tag.name, tag.name)
+	fmt.Fprintf(b, "            %s::%s { %s, .. } => %s.clone(),\n", d.name, unknownVariant, tag.name, tag.name)
 	b.WriteString("        }\n    }\n\n")
 
 	b.WriteString("    /// Decodes the union from the fields of `o`, the map `value`.\n")
@@ -262,24 +310,26 @@ func writeTagged(b *strings.Builder, d *taggedDecl) {
 		b.WriteString("        let _ = ctx;\n")
 	}
 	fmt.Fprintf(b, "        let tag: %s = o.or_zero(%s)?;\n", tag.typ, rustString(tag.key))
+	b.WriteString("        match tag {\n")
 	for _, v := range d.variants {
-		fmt.Fprintf(b, "        if tag == %s {\n", tagConst(v))
+		fmt.Fprintf(b, "            %s => {\n", tagConst(v))
 		for _, j := range v.unused {
 			m := d.members[j]
 			if m.embedded {
-				fmt.Fprintf(b, "            o.unused_embedded::<%s>(value, ctx, %s, %s)?;\n", m.typ, rustString(m.typ), rustString(v.name))
+				fmt.Fprintf(b, "                o.unused_embedded::<%s>(value, ctx, %s, %s)?;\n", m.typ, rustString(m.typ), rustString(v.name))
 			} else {
-				fmt.Fprintf(b, "            o.unused::<%s>(%s, %s)?;\n", m.typ, rustString(m.key), rustString(v.name))
+				fmt.Fprintf(b, "                o.unused::<%s>(%s, %s)?;\n", m.typ, rustString(m.key), rustString(v.name))
 			}
 		}
 		if v.member < 0 {
-			fmt.Fprintf(b, "            return Ok(%s::%s);\n", d.name, v.name)
+			fmt.Fprintf(b, "                Ok(%s::%s)\n", d.name, v.name)
 		} else {
-			fmt.Fprintf(b, "            return Ok(%s::%s(%s));\n", d.name, v.name, read(d.members[v.member]))
+			fmt.Fprintf(b, "                Ok(%s::%s(%s))\n", d.name, v.name, read(d.members[v.member]))
 		}
-		b.WriteString("        }\n")
+		b.WriteString("            }\n")
 	}
-	fmt.Fprintf(b, "        Ok(%s::%s { %s: tag, %s: value.map_without(&[%s]) })\n    }\n\n", d.name, otherVariant, tag.name, rawMember, strings.Join(excluded, ", "))
+	fmt.Fprintf(b, "            tag => Ok(%s::%s { %s: tag, %s: value.map_without(&[%s]) }),\n", d.name, unknownVariant, tag.name, rawMember, strings.Join(excluded, ", "))
+	b.WriteString("        }\n    }\n\n")
 
 	b.WriteString("    /// Encodes the union into `o`.\n")
 	b.WriteString("    pub(crate) fn to_wire_fields(&self, o: &mut WireObjectBuilder) {\n        match self {\n")

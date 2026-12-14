@@ -179,13 +179,16 @@ document itself (`model.go`) instead of using `spec.API`:
   coders are hand-written, because general-purpose crates round large
   integers or cannot keep raw bytes in a msgpack str or sort keys
   canonically.
-- **Enums** accept values they do not list. They are newtypes with associated
-  constants: `TransactionType(Cow<'static, str>)` with `TransactionType::PAYMENT`,
-  and `OnCompletion(u64)` with `OnCompletion::NO_OP`. An integer enum takes its
-  value names from `x-enum-varnames`, which its `Display` uses, and their
-  documentation from `x-enum-descriptions`. A string enum's constants are
-  named after its values, or after its `x-enum-varnames` if it has them
-  (`ResourceRefType::ADDRESS` for `"d"`).
+- **Enums** accept values they do not list. They are Rust enums with a variant
+  per value and `Unknown` holding any other, so that they can be matched:
+  `TransactionType::Payment` or `TransactionType::Unknown(String)`, and
+  `OnCompletion::NoOp` or `OnCompletion::Unknown(u64)`. `new` gives a value's
+  variant (`TransactionType::new("pay")` is `Payment`), and `as_str` or
+  `value` the encoded value. Variants are named after the enum's
+  `x-enum-varnames` (required for an integer enum, whose `Display` uses them),
+  else after the values (`ResourceRefType::Address` for `"d"`, `TxType::Pay`
+  for `"pay"`), and documented by `x-enum-descriptions`. The zero value, an
+  enum's `Default`, is the variant for `""` or 0, else `Unknown` holding it.
 - **Exclusive properties**: properties of which a valid protocol structure
   sets at most one, which the spec marks with `x-algorand-exclusive`, are one
   `Option` holding an enum with a case per property. `SignedTransaction` has
@@ -219,7 +222,7 @@ document itself (`model.go`) instead of using `spec.API`:
   `{ header: TransactionHeader, fields: TransactionFields }`, where
   `TransactionFields::Payment(PaymentTxnFields)` and the other types hold
   their embedded fields (`Heartbeat` holds `hb`), named after
-  `TransactionType`'s `x-enum-varnames` (`TransactionType::PAYMENT`). A
+  `TransactionType`'s `x-enum-varnames` (`TransactionType::Payment`). A
   transaction with fields of another type fails to decode, as a node rejects
   it. An `x-go-name` next to an `allOf` `$ref` names its field (`header`), and
   the extension's `field` names the union's (`fields`).

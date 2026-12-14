@@ -7,41 +7,72 @@ use crate::runtime::*;
 
 /// The type of a transaction, which decides its other fields.
 ///
-/// Values not listed here are kept as they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TransactionType(pub std::borrow::Cow<'static, str>);
+/// A value not listed here decodes as `Unknown`, which keeps it; `new` gives a value's case.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TransactionType {
+    /// Payment: sends MicroAlgos.
+    Payment,
+    /// Key registration: registers participation keys, or marks the account offline or nonparticipating.
+    KeyRegistration,
+    /// Asset configuration: creates, reconfigures, or destroys an asset.
+    AssetConfig,
+    /// Asset transfer: sends an asset, opts in to or out of it, or claws it back.
+    AssetTransfer,
+    /// Asset freeze: freezes or unfreezes an account's holding of an asset.
+    AssetFreeze,
+    /// Application call: creates, calls, updates, or deletes an application.
+    ApplicationCall,
+    /// State proof: records a state proof of past rounds.
+    StateProof,
+    /// Heartbeat: shows that an online account's participation keys are in use.
+    Heartbeat,
+    /// A value not listed here, kept as it is.
+    Unknown(String),
+}
+
+/// The zero value, the empty string.
+impl Default for TransactionType {
+    fn default() -> Self {
+        TransactionType::Unknown(String::new())
+    }
+}
 
 impl TransactionType {
-    /// Payment: sends MicroAlgos.
-    pub const PAYMENT: TransactionType = TransactionType(std::borrow::Cow::Borrowed("pay"));
-    /// Key registration: registers participation keys, or marks the account offline or nonparticipating.
-    pub const KEY_REGISTRATION: TransactionType = TransactionType(std::borrow::Cow::Borrowed("keyreg"));
-    /// Asset configuration: creates, reconfigures, or destroys an asset.
-    pub const ASSET_CONFIG: TransactionType = TransactionType(std::borrow::Cow::Borrowed("acfg"));
-    /// Asset transfer: sends an asset, opts in to or out of it, or claws it back.
-    pub const ASSET_TRANSFER: TransactionType = TransactionType(std::borrow::Cow::Borrowed("axfer"));
-    /// Asset freeze: freezes or unfreezes an account's holding of an asset.
-    pub const ASSET_FREEZE: TransactionType = TransactionType(std::borrow::Cow::Borrowed("afrz"));
-    /// Application call: creates, calls, updates, or deletes an application.
-    pub const APPLICATION_CALL: TransactionType = TransactionType(std::borrow::Cow::Borrowed("appl"));
-    /// State proof: records a state proof of past rounds.
-    pub const STATE_PROOF: TransactionType = TransactionType(std::borrow::Cow::Borrowed("stpf"));
-    /// Heartbeat: shows that an online account's participation keys are in use.
-    pub const HEARTBEAT: TransactionType = TransactionType(std::borrow::Cow::Borrowed("hb"));
-
-    /// A value, which need not be one listed here.
+    /// The case of a value, which need not be one listed here.
     pub fn new(value: impl Into<String>) -> Self {
-        TransactionType(std::borrow::Cow::Owned(value.into()))
+        let value = value.into();
+        match value.as_str() {
+            "pay" => TransactionType::Payment,
+            "keyreg" => TransactionType::KeyRegistration,
+            "acfg" => TransactionType::AssetConfig,
+            "axfer" => TransactionType::AssetTransfer,
+            "afrz" => TransactionType::AssetFreeze,
+            "appl" => TransactionType::ApplicationCall,
+            "stpf" => TransactionType::StateProof,
+            "hb" => TransactionType::Heartbeat,
+            _ => TransactionType::Unknown(value),
+        }
     }
 
+    /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
-        &self.0
+        match self {
+            TransactionType::Payment => "pay",
+            TransactionType::KeyRegistration => "keyreg",
+            TransactionType::AssetConfig => "acfg",
+            TransactionType::AssetTransfer => "axfer",
+            TransactionType::AssetFreeze => "afrz",
+            TransactionType::ApplicationCall => "appl",
+            TransactionType::StateProof => "stpf",
+            TransactionType::Heartbeat => "hb",
+            TransactionType::Unknown(value) => value,
+        }
     }
 }
 
 impl std::fmt::Display for TransactionType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.as_str())
     }
 }
 
@@ -57,16 +88,16 @@ impl Wire for TransactionType {
     }
 
     fn to_wire(&self, _: WireContext) -> WireValue {
-        WireValue::String(self.0.to_string())
+        WireValue::String(self.as_str().to_owned())
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.0.is_empty()
+        self.as_str().is_empty()
     }
 }
 
 impl QueryValue for TransactionType {
     fn query_string(&self) -> String {
-        self.0.to_string()
+        self.as_str().to_owned()
     }
 }

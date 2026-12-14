@@ -39,9 +39,9 @@ impl ValueDelta {
     /// The value of `at`, which decides the case.
     pub fn delta_action(&self) -> DeltaAction {
         match self {
-            ValueDelta::SetBytes(_) => DeltaAction::SET_BYTES,
-            ValueDelta::SetUint(_) => DeltaAction::SET_UINT,
-            ValueDelta::Delete => DeltaAction::DELETE,
+            ValueDelta::SetBytes(_) => DeltaAction::SetBytes,
+            ValueDelta::SetUint(_) => DeltaAction::SetUint,
+            ValueDelta::Delete => DeltaAction::Delete,
             ValueDelta::Unknown { action, .. } => action.clone(),
         }
     }
@@ -50,34 +50,36 @@ impl ValueDelta {
     pub(crate) fn from_wire_fields(o: &WireObject<'_>, value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
         let _ = ctx;
         let tag: DeltaAction = o.or_zero("at")?;
-        if tag == DeltaAction::SET_BYTES {
-            o.unused::<u64>("ui", "SetBytes")?;
-            return Ok(ValueDelta::SetBytes(o.or_zero("bs")?));
+        match tag {
+            DeltaAction::SetBytes => {
+                o.unused::<u64>("ui", "SetBytes")?;
+                Ok(ValueDelta::SetBytes(o.or_zero("bs")?))
+            }
+            DeltaAction::SetUint => {
+                o.unused::<ByteString>("bs", "SetUint")?;
+                Ok(ValueDelta::SetUint(o.or_zero("ui")?))
+            }
+            DeltaAction::Delete => {
+                o.unused::<ByteString>("bs", "Delete")?;
+                o.unused::<u64>("ui", "Delete")?;
+                Ok(ValueDelta::Delete)
+            }
+            tag => Ok(ValueDelta::Unknown { action: tag, raw: value.map_without(&["at"]) }),
         }
-        if tag == DeltaAction::SET_UINT {
-            o.unused::<ByteString>("bs", "SetUint")?;
-            return Ok(ValueDelta::SetUint(o.or_zero("ui")?));
-        }
-        if tag == DeltaAction::DELETE {
-            o.unused::<ByteString>("bs", "Delete")?;
-            o.unused::<u64>("ui", "Delete")?;
-            return Ok(ValueDelta::Delete);
-        }
-        Ok(ValueDelta::Unknown { action: tag, raw: value.map_without(&["at"]) })
     }
 
     /// Encodes the union into `o`.
     pub(crate) fn to_wire_fields(&self, o: &mut WireObjectBuilder) {
         match self {
             ValueDelta::SetBytes(v) => {
-                o.set_if_non_zero("at", &DeltaAction::SET_BYTES);
+                o.set_if_non_zero("at", &DeltaAction::SetBytes);
                 o.set_if_non_zero("bs", v);
             }
             ValueDelta::SetUint(v) => {
-                o.set_if_non_zero("at", &DeltaAction::SET_UINT);
+                o.set_if_non_zero("at", &DeltaAction::SetUint);
                 o.set_if_non_zero("ui", v);
             }
-            ValueDelta::Delete => o.set_if_non_zero("at", &DeltaAction::DELETE),
+            ValueDelta::Delete => o.set_if_non_zero("at", &DeltaAction::Delete),
             ValueDelta::Unknown { action: tag, raw } => {
                 o.set_if_non_zero("at", tag);
                 o.extend_raw(raw);
@@ -88,9 +90,9 @@ impl ValueDelta {
     /// Whether every field of the union is zero, so that it encodes as nothing.
     pub(crate) fn fields_are_zero(&self) -> bool {
         match self {
-            ValueDelta::SetBytes(v) => DeltaAction::SET_BYTES.is_wire_zero() && v.is_wire_zero(),
-            ValueDelta::SetUint(v) => DeltaAction::SET_UINT.is_wire_zero() && v.is_wire_zero(),
-            ValueDelta::Delete => DeltaAction::DELETE.is_wire_zero(),
+            ValueDelta::SetBytes(v) => DeltaAction::SetBytes.is_wire_zero() && v.is_wire_zero(),
+            ValueDelta::SetUint(v) => DeltaAction::SetUint.is_wire_zero() && v.is_wire_zero(),
+            ValueDelta::Delete => DeltaAction::Delete.is_wire_zero(),
             ValueDelta::Unknown { action: tag, raw } => tag.is_wire_zero() && raw.is_empty_map(),
         }
     }

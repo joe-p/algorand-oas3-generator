@@ -38,10 +38,11 @@ func TestNames(t *testing.T) {
 		}
 	}
 	for in, want := range map[string]string{
-		"pay": "PAY", "close-to": "CLOSE_TO", "none": "NONE", "default": "DEFAULT", "1x": "V1X", "NoOp": "NO_OP", "": "EMPTY",
+		"pay": "Pay", "close-to": "CloseTo", "none": "None", "default": "Default", "1x": "V1x", "NoOp": "NoOp", "": "Empty",
+		"url": "URL", "self": "Self_",
 	} {
-		if got := enumCaseName(in); got != want {
-			t.Errorf("enumCaseName(%q) = %q, want %q", in, got, want)
+		if got := enumVariantName(in); got != want {
+			t.Errorf("enumVariantName(%q) = %q, want %q", in, got, want)
 		}
 	}
 	for in, want := range map[string]string{"type": "r#type", "self": "self_", "amount": "amount", "box": "r#box"} {
@@ -360,10 +361,10 @@ func TestTagged(t *testing.T) {
 	}
 	var got []string
 	for _, v := range d.variants {
-		got = append(got, fmt.Sprintf("%s:%s:%d:%v", v.name, v.tagConst, v.member, v.unused))
+		got = append(got, fmt.Sprintf("%s:%s:%d:%v", v.name, v.tagVariant, v.member, v.unused))
 	}
 	// The members are a, n, t in key order.
-	want := []string{"Bytes:BYTES:0:[1]", "Number:NUMBER:1:[0]", "Empty:EMPTY:-1:[0 1]"}
+	want := []string{"Bytes:Bytes:0:[1]", "Number:Number:1:[0]", "Empty:Empty:-1:[0 1]"}
 	if strings.Join(got, " ") != strings.Join(want, " ") || d.tag.key != "t" || d.tag.typ != "Kind" {
 		t.Errorf("Good variants = %v, tag %+v; want %v", got, d.tag, want)
 	}
