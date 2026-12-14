@@ -23,19 +23,30 @@ pub enum OnCompletion {
     /// Delete the application.
     DeleteApplication,
     /// A value not listed here, kept as it is.
-    Unknown(UnknownValue<u64>),
+    Unknown(UnknownValue<OnCompletion>),
+}
+
+impl OpenEnum for OnCompletion {
+    type Raw = u64;
+
+    fn listed(raw: &u64) -> Option<Self> {
+        match *raw {
+            0 => Some(OnCompletion::NoOp),
+            1 => Some(OnCompletion::OptIn),
+            2 => Some(OnCompletion::CloseOut),
+            3 => Some(OnCompletion::ClearState),
+            4 => Some(OnCompletion::UpdateApplication),
+            5 => Some(OnCompletion::DeleteApplication),
+            _ => None,
+        }
+    }
 }
 
 impl From<u64> for OnCompletion {
     fn from(value: u64) -> Self {
-        match value {
-            0 => OnCompletion::NoOp,
-            1 => OnCompletion::OptIn,
-            2 => OnCompletion::CloseOut,
-            3 => OnCompletion::ClearState,
-            4 => OnCompletion::UpdateApplication,
-            5 => OnCompletion::DeleteApplication,
-            _ => OnCompletion::Unknown(UnknownValue::new_unchecked(value)),
+        match UnknownValue::new(value) {
+            Ok(unknown) => OnCompletion::Unknown(unknown),
+            Err(listed) => listed,
         }
     }
 }

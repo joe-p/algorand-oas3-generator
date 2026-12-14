@@ -278,6 +278,12 @@ mod canonical_models {
         let future = TransactionType::from("future");
         assert!(matches!(&future, TransactionType::Unknown(v) if v.get() == "future"));
         assert_eq!(future.as_str(), "future");
+        // UnknownValue refuses a listed value, so Unknown cannot hold one.
+        assert_eq!(UnknownValue::<TransactionType>::new("pay".into()), Err(TransactionType::Payment));
+        let unknown = UnknownValue::<TransactionType>::new("future".into()).unwrap();
+        assert_eq!(TransactionType::Unknown(unknown), future);
+        assert_eq!(UnknownValue::<OnCompletion>::new(5), Err(OnCompletion::DeleteApplication));
+        assert_eq!(TransactionType::default().as_str(), "");
         assert_eq!(TransactionType::Payment.as_str(), "pay");
         assert_eq!(TransactionType::default().as_str(), "");
         assert_eq!(OnCompletion::from(5), OnCompletion::DeleteApplication);

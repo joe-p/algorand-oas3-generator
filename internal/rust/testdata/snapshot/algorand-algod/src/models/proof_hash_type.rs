@@ -14,25 +14,28 @@ pub enum ProofHashType {
     /// SHA-256.
     Sha256,
     /// A value not listed here, kept as it is.
-    Unknown(UnknownValue<String>),
+    Unknown(UnknownValue<ProofHashType>),
 }
 
 impl Default for ProofHashType {
     fn default() -> Self {
-        ProofHashType::Unknown(UnknownValue::new_unchecked(String::new()))
+        Self::from(String::new())
     }
 }
 
-impl ProofHashType {
-    /// The case of a listed value.
-    fn listed(value: &str) -> Option<Self> {
-        match value {
+impl OpenEnum for ProofHashType {
+    type Raw = String;
+
+    fn listed(raw: &String) -> Option<Self> {
+        match raw.as_str() {
             "sha512_256" => Some(ProofHashType::Sha512256),
             "sha256" => Some(ProofHashType::Sha256),
             _ => None,
         }
     }
+}
 
+impl ProofHashType {
     /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
         match self {
@@ -49,15 +52,18 @@ impl std::fmt::Display for ProofHashType {
     }
 }
 
-impl From<&str> for ProofHashType {
-    fn from(value: &str) -> Self {
-        Self::listed(value).unwrap_or_else(|| ProofHashType::Unknown(UnknownValue::new_unchecked(value.to_owned())))
+impl From<String> for ProofHashType {
+    fn from(value: String) -> Self {
+        match UnknownValue::new(value) {
+            Ok(unknown) => ProofHashType::Unknown(unknown),
+            Err(listed) => listed,
+        }
     }
 }
 
-impl From<String> for ProofHashType {
-    fn from(value: String) -> Self {
-        Self::listed(&value).unwrap_or_else(|| ProofHashType::Unknown(UnknownValue::new_unchecked(value)))
+impl From<&str> for ProofHashType {
+    fn from(value: &str) -> Self {
+        Self::from(value.to_owned())
     }
 }
 

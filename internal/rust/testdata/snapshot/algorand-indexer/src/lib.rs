@@ -12,8 +12,8 @@ pub use algorand_http::{ApiError, BoxFuture, Error, HttpRequest, HttpResponse, H
 #[cfg(feature = "reqwest")]
 pub use algorand_http::ReqwestTransport;
 pub use algorand_protocol::runtime::{
-    Address, BlockHash, ByteString, Bytes, ParseError, Sha512_256Digest, TransactionId, UnknownValue, Wire,
-    WireError, WireFormat, WireValue,
+    Address, BlockHash, ByteString, Bytes, OpenEnum, ParseError, Sha512_256Digest, TransactionId, UnknownValue,
+    Wire, WireError, WireFormat, WireValue,
 };
 
 pub use client::*;

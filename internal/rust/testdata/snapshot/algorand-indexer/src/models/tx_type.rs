@@ -16,19 +16,20 @@ pub enum TxType {
     Stpf,
     Hb,
     /// A value not listed here, kept as it is.
-    Unknown(UnknownValue<String>),
+    Unknown(UnknownValue<TxType>),
 }
 
 impl Default for TxType {
     fn default() -> Self {
-        TxType::Unknown(UnknownValue::new_unchecked(String::new()))
+        Self::from(String::new())
     }
 }
 
-impl TxType {
-    /// The case of a listed value.
-    fn listed(value: &str) -> Option<Self> {
-        match value {
+impl OpenEnum for TxType {
+    type Raw = String;
+
+    fn listed(raw: &String) -> Option<Self> {
+        match raw.as_str() {
             "pay" => Some(TxType::Pay),
             "keyreg" => Some(TxType::Keyreg),
             "acfg" => Some(TxType::Acfg),
@@ -40,7 +41,9 @@ impl TxType {
             _ => None,
         }
     }
+}
 
+impl TxType {
     /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
         match self {
@@ -63,15 +66,18 @@ impl std::fmt::Display for TxType {
     }
 }
 
-impl From<&str> for TxType {
-    fn from(value: &str) -> Self {
-        Self::listed(value).unwrap_or_else(|| TxType::Unknown(UnknownValue::new_unchecked(value.to_owned())))
+impl From<String> for TxType {
+    fn from(value: String) -> Self {
+        match UnknownValue::new(value) {
+            Ok(unknown) => TxType::Unknown(unknown),
+            Err(listed) => listed,
+        }
     }
 }
 
-impl From<String> for TxType {
-    fn from(value: String) -> Self {
-        Self::listed(&value).unwrap_or_else(|| TxType::Unknown(UnknownValue::new_unchecked(value)))
+impl From<&str> for TxType {
+    fn from(value: &str) -> Self {
+        Self::from(value.to_owned())
     }
 }
 

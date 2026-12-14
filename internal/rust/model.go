@@ -1677,7 +1677,7 @@ var reservedNames = map[string]bool{
 	"HttpRequest": true, "HttpResponse": true, "HttpTransport": true, "BoxFuture": true,
 	"TransportError": true, "Error": true, "ApiError": true, "ApiRequest": true,
 	"QueryItems": true, "ReqwestTransport": true, "Method": true, "ParseError": true,
-	"UnknownValue": true,
+	"UnknownValue": true, "OpenEnum": true,
 }
 
 // validTypeName reports whether a declaration can have the given name: it must be an identifier

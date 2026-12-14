@@ -16,22 +16,33 @@ pub enum DeltaAction {
     /// Deletes the key.
     Delete,
     /// A value not listed here, kept as it is.
-    Unknown(UnknownValue<u64>),
+    Unknown(UnknownValue<DeltaAction>),
 }
 
 impl Default for DeltaAction {
     fn default() -> Self {
-        DeltaAction::Unknown(UnknownValue::new_unchecked(0))
+        Self::from(0)
+    }
+}
+
+impl OpenEnum for DeltaAction {
+    type Raw = u64;
+
+    fn listed(raw: &u64) -> Option<Self> {
+        match *raw {
+            1 => Some(DeltaAction::SetBytes),
+            2 => Some(DeltaAction::SetUint),
+            3 => Some(DeltaAction::Delete),
+            _ => None,
+        }
     }
 }
 
 impl From<u64> for DeltaAction {
     fn from(value: u64) -> Self {
-        match value {
-            1 => DeltaAction::SetBytes,
-            2 => DeltaAction::SetUint,
-            3 => DeltaAction::Delete,
-            _ => DeltaAction::Unknown(UnknownValue::new_unchecked(value)),
+        match UnknownValue::new(value) {
+            Ok(unknown) => DeltaAction::Unknown(unknown),
+            Err(listed) => listed,
         }
     }
 }

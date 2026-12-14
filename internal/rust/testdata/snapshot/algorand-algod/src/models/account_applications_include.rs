@@ -12,24 +12,27 @@ pub enum AccountApplicationsInclude {
     /// The application's parameters, such as its global state and schema.
     Params,
     /// A value not listed here, kept as it is.
-    Unknown(UnknownValue<String>),
+    Unknown(UnknownValue<AccountApplicationsInclude>),
 }
 
 impl Default for AccountApplicationsInclude {
     fn default() -> Self {
-        AccountApplicationsInclude::Unknown(UnknownValue::new_unchecked(String::new()))
+        Self::from(String::new())
     }
 }
 
-impl AccountApplicationsInclude {
-    /// The case of a listed value.
-    fn listed(value: &str) -> Option<Self> {
-        match value {
+impl OpenEnum for AccountApplicationsInclude {
+    type Raw = String;
+
+    fn listed(raw: &String) -> Option<Self> {
+        match raw.as_str() {
             "params" => Some(AccountApplicationsInclude::Params),
             _ => None,
         }
     }
+}
 
+impl AccountApplicationsInclude {
     /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
         match self {
@@ -45,15 +48,18 @@ impl std::fmt::Display for AccountApplicationsInclude {
     }
 }
 
-impl From<&str> for AccountApplicationsInclude {
-    fn from(value: &str) -> Self {
-        Self::listed(value).unwrap_or_else(|| AccountApplicationsInclude::Unknown(UnknownValue::new_unchecked(value.to_owned())))
+impl From<String> for AccountApplicationsInclude {
+    fn from(value: String) -> Self {
+        match UnknownValue::new(value) {
+            Ok(unknown) => AccountApplicationsInclude::Unknown(unknown),
+            Err(listed) => listed,
+        }
     }
 }
 
-impl From<String> for AccountApplicationsInclude {
-    fn from(value: String) -> Self {
-        Self::listed(&value).unwrap_or_else(|| AccountApplicationsInclude::Unknown(UnknownValue::new_unchecked(value)))
+impl From<&str> for AccountApplicationsInclude {
+    fn from(value: &str) -> Self {
+        Self::from(value.to_owned())
     }
 }
 

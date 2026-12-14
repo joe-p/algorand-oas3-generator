@@ -447,41 +447,115 @@ impl WireObjectBuilder {
     }
 }
 
-/// The value of an open enum's `Unknown` case: a value that the enum does not list. Only parsing
-/// and decoding make one, so an `Unknown` never holds a value that has a case of its own, and
-/// two values of an enum are equal exactly when their encodings are.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct UnknownValue<T>(T);
+/// An open enum: an enum with a case for each value it lists, and an `Unknown` case, holding an
+/// `UnknownValue`, for any other value.
+pub trait OpenEnum: Sized {
+    /// The type of the encoded values, such as `String` or `u64`.
+    type Raw;
 
-impl<T> UnknownValue<T> {
-    /// Wraps a value that the enum does not list. Generated enums call it from their parsers;
-    /// calling it with a listed value makes an enum value that does not equal that value's case.
-    #[doc(hidden)]
-    pub fn new_unchecked(value: T) -> Self {
-        UnknownValue(value)
+    /// The case of a listed value, or `None` for a value that the enum does not list.
+    fn listed(raw: &Self::Raw) -> Option<Self>;
+}
+
+/// The value of the `Unknown` case of the open enum `E`: a value that `E` does not list.
+///
+/// `new` refuses a listed value, so an `Unknown` never holds a value that has a case of its own,
+/// and two values of an enum are equal exactly when their encodings are.
+pub struct UnknownValue<E: OpenEnum>(E::Raw);
+
+impl<E: OpenEnum> UnknownValue<E> {
+    /// Wraps `raw`, or fails with its case if `E` lists it.
+    pub fn new(raw: E::Raw) -> Result<Self, E> {
+        match E::listed(&raw) {
+            Some(case) => Err(case),
+            None => Ok(UnknownValue(raw)),
+        }
     }
 
     /// The value.
-    pub fn get(&self) -> &T {
+    pub fn get(&self) -> &E::Raw {
         &self.0
     }
 
     /// The value, taken out.
-    pub fn into_inner(self) -> T {
+    pub fn into_inner(self) -> E::Raw {
         self.0
     }
 }
 
-impl<T> std::ops::Deref for UnknownValue<T> {
-    type Target = T;
-    fn deref(&self) -> &T {
+// These are written out, rather than derived, so that they require the traits of E::Raw, not of E.
+
+impl<E: OpenEnum> std::ops::Deref for UnknownValue<E> {
+    type Target = E::Raw;
+    fn deref(&self) -> &E::Raw {
         &self.0
     }
 }
 
-impl<T: fmt::Display> fmt::Display for UnknownValue<T> {
+impl<E: OpenEnum> Clone for UnknownValue<E>
+where
+    E::Raw: Clone,
+{
+    fn clone(&self) -> Self {
+        UnknownValue(self.0.clone())
+    }
+}
+
+impl<E: OpenEnum> Copy for UnknownValue<E> where E::Raw: Copy {}
+
+impl<E: OpenEnum> fmt::Debug for UnknownValue<E>
+where
+    E::Raw: fmt::Debug,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("UnknownValue").field(&self.0).finish()
+    }
+}
+
+impl<E: OpenEnum> fmt::Display for UnknownValue<E>
+where
+    E::Raw: fmt::Display,
+{
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
+    }
+}
+
+impl<E: OpenEnum> PartialEq for UnknownValue<E>
+where
+    E::Raw: PartialEq,
+{
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl<E: OpenEnum> Eq for UnknownValue<E> where E::Raw: Eq {}
+
+impl<E: OpenEnum> PartialOrd for UnknownValue<E>
+where
+    E::Raw: Ord,
+{
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl<E: OpenEnum> Ord for UnknownValue<E>
+where
+    E::Raw: Ord,
+{
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.cmp(&other.0)
+    }
+}
+
+impl<E: OpenEnum> Hash for UnknownValue<E>
+where
+    E::Raw: Hash,
+{
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state)
     }
 }
 

@@ -162,18 +162,15 @@ func writeIntEnum(b *strings.Builder, d *intEnumDecl) {
 	if d.doc != "" {
 		b.WriteString("///\n")
 	}
-	zero := fmt.Sprintf("%s::%s(UnknownValue::new_unchecked(0))", d.name, unknownVariant)
-	zeroDoc := fmt.Sprintf("`%s` holding 0", unknownVariant)
+	zeroDoc, listedZero := fmt.Sprintf("`%s` holding 0", unknownVariant), false
 	for _, c := range d.cases {
 		if c.value == "0" {
-			zero = d.name + "::" + c.variant
-			zeroDoc = "`" + c.variant + "`"
+			zeroDoc, listedZero = "`"+c.variant+"`", true
 		}
 	}
 	fmt.Fprintf(b, "/// A value not listed here converts and decodes as `%s`, which keeps it; `From<%s>` gives a\n", unknownVariant, d.rawType)
 	b.WriteString("/// value's case. The `Default` is the zero value, 0, which Algorand's canonical encoding omits:\n")
 	fmt.Fprintf(b, "/// %s.\n", zeroDoc)
-	listedZero := zero != fmt.Sprintf("%s::%s(UnknownValue::new_unchecked(0))", d.name, unknownVariant)
 	if listedZero {
 		b.WriteString("#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]\n")
 	} else {
@@ -188,18 +185,23 @@ func writeIntEnum(b *strings.Builder, d *intEnumDecl) {
 		fmt.Fprintf(b, "    %s,\n", c.variant)
 	}
 	b.WriteString("    /// A value not listed here, kept as it is.\n")
-	fmt.Fprintf(b, "    %s(UnknownValue<%s>),\n}\n\n", unknownVariant, d.rawType)
+	fmt.Fprintf(b, "    %s(UnknownValue<%s>),\n}\n\n", unknownVariant, d.name)
 
 	if !listedZero {
-		fmt.Fprintf(b, "impl Default for %s {\n    fn default() -> Self {\n        %s\n    }\n}\n\n", d.name, zero)
+		fmt.Fprintf(b, "impl Default for %s {\n    fn default() -> Self {\n        Self::from(0)\n    }\n}\n\n", d.name)
 	}
 
-	fmt.Fprintf(b, "impl From<%s> for %s {\n", d.rawType, d.name)
-	fmt.Fprintf(b, "    fn from(value: %s) -> Self {\n        match value {\n", d.rawType)
+	fmt.Fprintf(b, "impl OpenEnum for %s {\n    type Raw = %s;\n\n", d.name, d.rawType)
+	fmt.Fprintf(b, "    fn listed(raw: &%s) -> Option<Self> {\n        match *raw {\n", d.rawType)
 	for _, c := range d.cases {
-		fmt.Fprintf(b, "            %s => %s::%s,\n", c.value, d.name, c.variant)
+		fmt.Fprintf(b, "            %s => Some(%s::%s),\n", c.value, d.name, c.variant)
 	}
-	fmt.Fprintf(b, "            _ => %s::%s(UnknownValue::new_unchecked(value)),\n        }\n    }\n}\n\n", d.name, unknownVariant)
+	b.WriteString("            _ => None,\n        }\n    }\n}\n\n")
+
+	fmt.Fprintf(b, "impl From<%s> for %s {\n", d.rawType, d.name)
+	fmt.Fprintf(b, "    fn from(value: %s) -> Self {\n", d.rawType)
+	b.WriteString(fromUnknown(d.name))
+	b.WriteString("    }\n}\n\n")
 
 	fmt.Fprintf(b, "impl From<%s> for %s {\n", d.name, d.rawType)
 	fmt.Fprintf(b, "    fn from(value: %s) -> Self {\n        value.value()\n    }\n}\n\n", d.name)
@@ -231,6 +233,14 @@ func writeIntEnum(b *strings.Builder, d *intEnumDecl) {
 	b.WriteString("    fn query_string(&self) -> String {\n        self.value().to_string()\n    }\n}\n")
 }
 
+// fromUnknown returns the body of an open enum's conversion from its raw type, which takes the
+// raw value from the variable value.
+func fromUnknown(name string) string {
+	return "        match UnknownValue::new(value) {\n" +
+		fmt.Sprintf("            Ok(unknown) => %s::%s(unknown),\n", name, unknownVariant) +
+		"            Err(listed) => listed,\n        }\n"
+}
+
 // writeEnum writes an open string enum: a variant per value, and Unknown for any other value.
 // Its zero value is the variant whose value is "", if there is one.
 func writeEnum(b *strings.Builder, d *enumDecl) {
@@ -238,18 +248,15 @@ func writeEnum(b *strings.Builder, d *enumDecl) {
 	if d.doc != "" {
 		b.WriteString("///\n")
 	}
-	zero := fmt.Sprintf("%s::%s(UnknownValue::new_unchecked(String::new()))", d.name, unknownVariant)
-	zeroDoc := fmt.Sprintf("`%s` holding the empty string", unknownVariant)
+	zeroDoc, listedZero := fmt.Sprintf("`%s` holding the empty string", unknownVariant), false
 	for i, v := range d.values {
 		if v == "" {
-			zero = d.name + "::" + d.variants[i]
-			zeroDoc = "`" + d.variants[i] + "`"
+			zeroDoc, listedZero = "`"+d.variants[i]+"`", true
 		}
 	}
 	fmt.Fprintf(b, "/// A value not listed here parses and decodes as `%s`, which keeps it; parse a value with\n", unknownVariant)
 	b.WriteString("/// `str::parse` or `From`. The `Default` is the zero value, the empty string, which Algorand's\n")
 	fmt.Fprintf(b, "/// canonical encoding omits: %s.\n", zeroDoc)
-	listedZero := zeroDoc[0] == '`' && !strings.HasPrefix(zeroDoc, "`"+unknownVariant+"`")
 	if listedZero {
 		b.WriteString("#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]\n")
 	} else {
@@ -266,19 +273,20 @@ func writeEnum(b *strings.Builder, d *enumDecl) {
 		fmt.Fprintf(b, "    %s,\n", d.variants[i])
 	}
 	b.WriteString("    /// A value not listed here, kept as it is.\n")
-	fmt.Fprintf(b, "    %s(UnknownValue<String>),\n}\n\n", unknownVariant)
+	fmt.Fprintf(b, "    %s(UnknownValue<%s>),\n}\n\n", unknownVariant, d.name)
 
 	if !listedZero {
-		fmt.Fprintf(b, "impl Default for %s {\n    fn default() -> Self {\n        %s\n    }\n}\n\n", d.name, zero)
+		fmt.Fprintf(b, "impl Default for %s {\n    fn default() -> Self {\n        Self::from(String::new())\n    }\n}\n\n", d.name)
 	}
 
-	fmt.Fprintf(b, "impl %s {\n", d.name)
-	b.WriteString("    /// The case of a listed value.\n")
-	b.WriteString("    fn listed(value: &str) -> Option<Self> {\n        match value {\n")
+	fmt.Fprintf(b, "impl OpenEnum for %s {\n    type Raw = String;\n\n", d.name)
+	b.WriteString("    fn listed(raw: &String) -> Option<Self> {\n        match raw.as_str() {\n")
 	for i, v := range d.values {
 		fmt.Fprintf(b, "            %s => Some(%s::%s),\n", rustString(v), d.name, d.variants[i])
 	}
-	b.WriteString("            _ => None,\n        }\n    }\n\n")
+	b.WriteString("            _ => None,\n        }\n    }\n}\n\n")
+
+	fmt.Fprintf(b, "impl %s {\n", d.name)
 	b.WriteString("    /// The value, as it is encoded.\n")
 	b.WriteString("    pub fn as_str(&self) -> &str {\n        match self {\n")
 	for i, v := range d.values {
@@ -288,10 +296,10 @@ func writeEnum(b *strings.Builder, d *enumDecl) {
 
 	fmt.Fprintf(b, "impl std::fmt::Display for %s {\n", d.name)
 	b.WriteString("    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n        f.write_str(self.as_str())\n    }\n}\n\n")
-	fmt.Fprintf(b, "impl From<&str> for %s {\n    fn from(value: &str) -> Self {\n", d.name)
-	fmt.Fprintf(b, "        Self::listed(value).unwrap_or_else(|| %s::%s(UnknownValue::new_unchecked(value.to_owned())))\n    }\n}\n\n", d.name, unknownVariant)
 	fmt.Fprintf(b, "impl From<String> for %s {\n    fn from(value: String) -> Self {\n", d.name)
-	fmt.Fprintf(b, "        Self::listed(&value).unwrap_or_else(|| %s::%s(UnknownValue::new_unchecked(value)))\n    }\n}\n\n", d.name, unknownVariant)
+	b.WriteString(fromUnknown(d.name))
+	b.WriteString("    }\n}\n\n")
+	fmt.Fprintf(b, "impl From<&str> for %s {\n    fn from(value: &str) -> Self {\n        Self::from(value.to_owned())\n    }\n}\n\n", d.name)
 	b.WriteString("/// Parsing cannot fail: a value not listed here parses as `Unknown`.\n")
 	fmt.Fprintf(b, "impl std::str::FromStr for %s {\n    type Err = std::convert::Infallible;\n\n", d.name)
 	b.WriteString("    fn from_str(s: &str) -> Result<Self, Self::Err> {\n        Ok(Self::from(s))\n    }\n}\n\n")

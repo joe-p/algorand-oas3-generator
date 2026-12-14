@@ -12,24 +12,27 @@ pub enum BoxesInclude {
     /// The box's value.
     Values,
     /// A value not listed here, kept as it is.
-    Unknown(UnknownValue<String>),
+    Unknown(UnknownValue<BoxesInclude>),
 }
 
 impl Default for BoxesInclude {
     fn default() -> Self {
-        BoxesInclude::Unknown(UnknownValue::new_unchecked(String::new()))
+        Self::from(String::new())
     }
 }
 
-impl BoxesInclude {
-    /// The case of a listed value.
-    fn listed(value: &str) -> Option<Self> {
-        match value {
+impl OpenEnum for BoxesInclude {
+    type Raw = String;
+
+    fn listed(raw: &String) -> Option<Self> {
+        match raw.as_str() {
             "values" => Some(BoxesInclude::Values),
             _ => None,
         }
     }
+}
 
+impl BoxesInclude {
     /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
         match self {
@@ -45,15 +48,18 @@ impl std::fmt::Display for BoxesInclude {
     }
 }
 
-impl From<&str> for BoxesInclude {
-    fn from(value: &str) -> Self {
-        Self::listed(value).unwrap_or_else(|| BoxesInclude::Unknown(UnknownValue::new_unchecked(value.to_owned())))
+impl From<String> for BoxesInclude {
+    fn from(value: String) -> Self {
+        match UnknownValue::new(value) {
+            Ok(unknown) => BoxesInclude::Unknown(unknown),
+            Err(listed) => listed,
+        }
     }
 }
 
-impl From<String> for BoxesInclude {
-    fn from(value: String) -> Self {
-        Self::listed(&value).unwrap_or_else(|| BoxesInclude::Unknown(UnknownValue::new_unchecked(value)))
+impl From<&str> for BoxesInclude {
+    fn from(value: &str) -> Self {
+        Self::from(value.to_owned())
     }
 }
 

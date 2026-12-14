@@ -18,19 +18,20 @@ pub enum LogicSigDelegationType {
     /// A salted-key signature of the program and the delegating address.
     Pqsig,
     /// A value not listed here, kept as it is.
-    Unknown(UnknownValue<String>),
+    Unknown(UnknownValue<LogicSigDelegationType>),
 }
 
 impl Default for LogicSigDelegationType {
     fn default() -> Self {
-        LogicSigDelegationType::Unknown(UnknownValue::new_unchecked(String::new()))
+        Self::from(String::new())
     }
 }
 
-impl LogicSigDelegationType {
-    /// The case of a listed value.
-    fn listed(value: &str) -> Option<Self> {
-        match value {
+impl OpenEnum for LogicSigDelegationType {
+    type Raw = String;
+
+    fn listed(raw: &String) -> Option<Self> {
+        match raw.as_str() {
             "sig" => Some(LogicSigDelegationType::Sig),
             "msig" => Some(LogicSigDelegationType::Msig),
             "lmsig" => Some(LogicSigDelegationType::Lmsig),
@@ -38,7 +39,9 @@ impl LogicSigDelegationType {
             _ => None,
         }
     }
+}
 
+impl LogicSigDelegationType {
     /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
         match self {
@@ -57,15 +60,18 @@ impl std::fmt::Display for LogicSigDelegationType {
     }
 }
 
-impl From<&str> for LogicSigDelegationType {
-    fn from(value: &str) -> Self {
-        Self::listed(value).unwrap_or_else(|| LogicSigDelegationType::Unknown(UnknownValue::new_unchecked(value.to_owned())))
+impl From<String> for LogicSigDelegationType {
+    fn from(value: String) -> Self {
+        match UnknownValue::new(value) {
+            Ok(unknown) => LogicSigDelegationType::Unknown(unknown),
+            Err(listed) => listed,
+        }
     }
 }
 
-impl From<String> for LogicSigDelegationType {
-    fn from(value: String) -> Self {
-        Self::listed(&value).unwrap_or_else(|| LogicSigDelegationType::Unknown(UnknownValue::new_unchecked(value)))
+impl From<&str> for LogicSigDelegationType {
+    fn from(value: &str) -> Self {
+        Self::from(value.to_owned())
     }
 }
 

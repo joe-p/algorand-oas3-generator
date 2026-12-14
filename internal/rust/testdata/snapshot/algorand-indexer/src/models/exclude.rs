@@ -14,19 +14,20 @@ pub enum Exclude {
     CreatedApps,
     None,
     /// A value not listed here, kept as it is.
-    Unknown(UnknownValue<String>),
+    Unknown(UnknownValue<Exclude>),
 }
 
 impl Default for Exclude {
     fn default() -> Self {
-        Exclude::Unknown(UnknownValue::new_unchecked(String::new()))
+        Self::from(String::new())
     }
 }
 
-impl Exclude {
-    /// The case of a listed value.
-    fn listed(value: &str) -> Option<Self> {
-        match value {
+impl OpenEnum for Exclude {
+    type Raw = String;
+
+    fn listed(raw: &String) -> Option<Self> {
+        match raw.as_str() {
             "all" => Some(Exclude::All),
             "assets" => Some(Exclude::Assets),
             "created-assets" => Some(Exclude::CreatedAssets),
@@ -36,7 +37,9 @@ impl Exclude {
             _ => None,
         }
     }
+}
 
+impl Exclude {
     /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
         match self {
@@ -57,15 +60,18 @@ impl std::fmt::Display for Exclude {
     }
 }
 
-impl From<&str> for Exclude {
-    fn from(value: &str) -> Self {
-        Self::listed(value).unwrap_or_else(|| Exclude::Unknown(UnknownValue::new_unchecked(value.to_owned())))
+impl From<String> for Exclude {
+    fn from(value: String) -> Self {
+        match UnknownValue::new(value) {
+            Ok(unknown) => Exclude::Unknown(unknown),
+            Err(listed) => listed,
+        }
     }
 }
 
-impl From<String> for Exclude {
-    fn from(value: String) -> Self {
-        Self::listed(&value).unwrap_or_else(|| Exclude::Unknown(UnknownValue::new_unchecked(value)))
+impl From<&str> for Exclude {
+    fn from(value: &str) -> Self {
+        Self::from(value.to_owned())
     }
 }
 

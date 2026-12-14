@@ -18,19 +18,20 @@ pub enum AccountInformationExclude {
     /// The parameters of created assets, so that only their IDs are returned.
     CreatedAssetsParams,
     /// A value not listed here, kept as it is.
-    Unknown(UnknownValue<String>),
+    Unknown(UnknownValue<AccountInformationExclude>),
 }
 
 impl Default for AccountInformationExclude {
     fn default() -> Self {
-        AccountInformationExclude::Unknown(UnknownValue::new_unchecked(String::new()))
+        Self::from(String::new())
     }
 }
 
-impl AccountInformationExclude {
-    /// The case of a listed value.
-    fn listed(value: &str) -> Option<Self> {
-        match value {
+impl OpenEnum for AccountInformationExclude {
+    type Raw = String;
+
+    fn listed(raw: &String) -> Option<Self> {
+        match raw.as_str() {
             "all" => Some(AccountInformationExclude::All),
             "none" => Some(AccountInformationExclude::None),
             "created-apps-params" => Some(AccountInformationExclude::CreatedAppsParams),
@@ -38,7 +39,9 @@ impl AccountInformationExclude {
             _ => None,
         }
     }
+}
 
+impl AccountInformationExclude {
     /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
         match self {
@@ -57,15 +60,18 @@ impl std::fmt::Display for AccountInformationExclude {
     }
 }
 
-impl From<&str> for AccountInformationExclude {
-    fn from(value: &str) -> Self {
-        Self::listed(value).unwrap_or_else(|| AccountInformationExclude::Unknown(UnknownValue::new_unchecked(value.to_owned())))
+impl From<String> for AccountInformationExclude {
+    fn from(value: String) -> Self {
+        match UnknownValue::new(value) {
+            Ok(unknown) => AccountInformationExclude::Unknown(unknown),
+            Err(listed) => listed,
+        }
     }
 }
 
-impl From<String> for AccountInformationExclude {
-    fn from(value: String) -> Self {
-        Self::listed(&value).unwrap_or_else(|| AccountInformationExclude::Unknown(UnknownValue::new_unchecked(value)))
+impl From<&str> for AccountInformationExclude {
+    fn from(value: &str) -> Self {
+        Self::from(value.to_owned())
     }
 }
 

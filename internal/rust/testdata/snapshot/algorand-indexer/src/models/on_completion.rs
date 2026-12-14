@@ -25,19 +25,20 @@ pub enum OnCompletion {
     Update,
     Delete,
     /// A value not listed here, kept as it is.
-    Unknown(UnknownValue<String>),
+    Unknown(UnknownValue<OnCompletion>),
 }
 
 impl Default for OnCompletion {
     fn default() -> Self {
-        OnCompletion::Unknown(UnknownValue::new_unchecked(String::new()))
+        Self::from(String::new())
     }
 }
 
-impl OnCompletion {
-    /// The case of a listed value.
-    fn listed(value: &str) -> Option<Self> {
-        match value {
+impl OpenEnum for OnCompletion {
+    type Raw = String;
+
+    fn listed(raw: &String) -> Option<Self> {
+        match raw.as_str() {
             "noop" => Some(OnCompletion::Noop),
             "optin" => Some(OnCompletion::Optin),
             "closeout" => Some(OnCompletion::Closeout),
@@ -47,7 +48,9 @@ impl OnCompletion {
             _ => None,
         }
     }
+}
 
+impl OnCompletion {
     /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
         match self {
@@ -68,15 +71,18 @@ impl std::fmt::Display for OnCompletion {
     }
 }
 
-impl From<&str> for OnCompletion {
-    fn from(value: &str) -> Self {
-        Self::listed(value).unwrap_or_else(|| OnCompletion::Unknown(UnknownValue::new_unchecked(value.to_owned())))
+impl From<String> for OnCompletion {
+    fn from(value: String) -> Self {
+        match UnknownValue::new(value) {
+            Ok(unknown) => OnCompletion::Unknown(unknown),
+            Err(listed) => listed,
+        }
     }
 }
 
-impl From<String> for OnCompletion {
-    fn from(value: String) -> Self {
-        Self::listed(&value).unwrap_or_else(|| OnCompletion::Unknown(UnknownValue::new_unchecked(value)))
+impl From<&str> for OnCompletion {
+    fn from(value: &str) -> Self {
+        Self::from(value.to_owned())
     }
 }
 

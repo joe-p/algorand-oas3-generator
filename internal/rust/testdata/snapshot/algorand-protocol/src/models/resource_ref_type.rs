@@ -22,19 +22,20 @@ pub enum ResourceRefType {
     /// An application's box.
     Box,
     /// A value not listed here, kept as it is.
-    Unknown(UnknownValue<String>),
+    Unknown(UnknownValue<ResourceRefType>),
 }
 
 impl Default for ResourceRefType {
     fn default() -> Self {
-        ResourceRefType::Unknown(UnknownValue::new_unchecked(String::new()))
+        Self::from(String::new())
     }
 }
 
-impl ResourceRefType {
-    /// The case of a listed value.
-    fn listed(value: &str) -> Option<Self> {
-        match value {
+impl OpenEnum for ResourceRefType {
+    type Raw = String;
+
+    fn listed(raw: &String) -> Option<Self> {
+        match raw.as_str() {
             "d" => Some(ResourceRefType::Address),
             "s" => Some(ResourceRefType::Asset),
             "p" => Some(ResourceRefType::App),
@@ -44,7 +45,9 @@ impl ResourceRefType {
             _ => None,
         }
     }
+}
 
+impl ResourceRefType {
     /// The value, as it is encoded.
     pub fn as_str(&self) -> &str {
         match self {
@@ -65,15 +68,18 @@ impl std::fmt::Display for ResourceRefType {
     }
 }
 
-impl From<&str> for ResourceRefType {
-    fn from(value: &str) -> Self {
-        Self::listed(value).unwrap_or_else(|| ResourceRefType::Unknown(UnknownValue::new_unchecked(value.to_owned())))
+impl From<String> for ResourceRefType {
+    fn from(value: String) -> Self {
+        match UnknownValue::new(value) {
+            Ok(unknown) => ResourceRefType::Unknown(unknown),
+            Err(listed) => listed,
+        }
     }
 }
 
-impl From<String> for ResourceRefType {
-    fn from(value: String) -> Self {
-        Self::listed(&value).unwrap_or_else(|| ResourceRefType::Unknown(UnknownValue::new_unchecked(value)))
+impl From<&str> for ResourceRefType {
+    fn from(value: &str) -> Self {
+        Self::from(value.to_owned())
     }
 }
 

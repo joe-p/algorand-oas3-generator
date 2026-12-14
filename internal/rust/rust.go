@@ -228,8 +228,8 @@ func scaffoldFiles(apis []*api) map[string]string {
 			"pub use " + HTTPLib + "::{ApiError, BoxFuture, Error, HttpRequest, HttpResponse, HttpTransport, Method, TransportError};\n" +
 			"#[cfg(feature = \"reqwest\")]\npub use " + HTTPLib + "::ReqwestTransport;\n" +
 			"pub use " + ProtocolLib + "::runtime::{\n" +
-			"    Address, BlockHash, ByteString, Bytes, ParseError, Sha512_256Digest, TransactionId, UnknownValue, Wire,\n" +
-			"    WireError, WireFormat, WireValue,\n};\n\n" +
+			"    Address, BlockHash, ByteString, Bytes, OpenEnum, ParseError, Sha512_256Digest, TransactionId, UnknownValue,\n" +
+			"    Wire, WireError, WireFormat, WireValue,\n};\n\n" +
 			"pub use client::*;\npub use models::*;\n"
 	}
 	return files
