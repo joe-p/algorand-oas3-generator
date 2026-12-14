@@ -762,11 +762,60 @@ mod canonical_vectors {
             .parse::<Sha512_256Digest>()
             .is_err());
         assert!(Sha512_256Digest::try_from(&[0u8; 31][..]).is_err());
-        // A transaction without a group omits it, and decodes it as zero.
+        // A transaction without a group omits it, and decodes it as None.
         let decoded =
             Transaction::decode(&payment().encode(WireFormat::Msgpack), WireFormat::Msgpack)
                 .unwrap();
-        assert_eq!(decoded.header.group, Sha512_256Digest::ZERO);
+        assert_eq!(decoded.header.group, None);
+    }
+
+    #[test]
+    fn zero_is_none() {
+        // Some holding the zero value encodes as None does, and decodes as None.
+        let mut txn = payment();
+        let plain = txn.encode(WireFormat::Msgpack);
+        txn.header.group = Some(Sha512_256Digest::ZERO);
+        txn.header.rekey_to = Some(Address::ZERO);
+        txn.header.lease = Some([0; 32]);
+        assert_eq!(txn.encode(WireFormat::Msgpack), plain);
+        assert_eq!(
+            Transaction::decode(&plain, WireFormat::Msgpack).unwrap(),
+            payment()
+        );
+
+        // An explicit zero on the wire, which a canonical encoder would omit, decodes as None.
+        let WireValue::Map(mut entries) = decode_msgpack(&plain).unwrap() else {
+            panic!("not a map");
+        };
+        entries.push((
+            WireValue::String("rekey".into()),
+            WireValue::Bytes(vec![0; 32]),
+        ));
+        let decoded = Transaction::decode(
+            &WireValue::Map(entries).encode(WireFormat::Msgpack),
+            WireFormat::Msgpack,
+        )
+        .unwrap();
+        assert_eq!(decoded.header.rekey_to, None);
+
+        // A set value round-trips, and a lease must be 32 bytes.
+        let mut leased = payment();
+        leased.header.lease = Some([7; 32]);
+        leased.header.rekey_to = Some(address(9));
+        for format in [WireFormat::Json, WireFormat::Msgpack] {
+            assert_eq!(
+                Transaction::decode(&leased.encode(format), format).unwrap(),
+                leased
+            );
+        }
+        let short = WireValue::Map(vec![(
+            WireValue::String("lx".into()),
+            WireValue::Bytes(vec![7; 31]),
+        )]);
+        assert!(
+            TransactionHeader::decode(&short.encode(WireFormat::Msgpack), WireFormat::Msgpack)
+                .is_err()
+        );
     }
 
     #[test]
@@ -793,7 +842,7 @@ mod canonical_vectors {
         .unwrap();
         let mut grouped = [payment(), app_call()];
         for txn in &mut grouped {
-            txn.header.group = group;
+            txn.header.group = Some(group);
         }
         let ids: Vec<_> = grouped.iter().map(transaction_id).collect();
         assert_eq!(

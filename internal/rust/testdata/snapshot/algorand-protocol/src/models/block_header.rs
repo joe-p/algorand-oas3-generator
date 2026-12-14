@@ -52,7 +52,10 @@ pub struct BlockHeader {
     /// Current consensus protocol version.
     pub current_protocol: String,
     /// Address of the block proposer.
-    pub proposer: Address,
+    ///
+    /// `None` when unset. The canonical encoding does not tell an unset field from its zero
+    /// value, so the zero value decodes as `None`, and `Some` holding it encodes as `None` does.
+    pub proposer: Option<Address>,
     /// Number of new microAlgos added to participation stake from rewards at the next round.
     pub rewards_rate: u64,
     /// Round number.
@@ -106,7 +109,7 @@ impl Wire for BlockHeader {
             previous_block_hash: o.or_zero("prev")?,
             previous_block_hash512: o.or_zero("prev512")?,
             current_protocol: o.or_zero("proto")?,
-            proposer: o.or_zero("prp")?,
+            proposer: o.non_zero("prp")?,
             rewards_rate: o.or_zero("rate")?,
             round: o.or_zero("rnd")?,
             rewards_recalculation_round: o.or_zero("rwcalr")?,
@@ -145,7 +148,7 @@ impl Wire for BlockHeader {
         o.set_if_non_zero("prev", &self.previous_block_hash);
         o.set_if_non_zero("prev512", &self.previous_block_hash512);
         o.set_if_non_zero("proto", &self.current_protocol);
-        o.set_if_non_zero("prp", &self.proposer);
+        o.set_if_present_non_zero("prp", self.proposer.as_ref());
         o.set_if_non_zero("rate", &self.rewards_rate);
         o.set_if_non_zero("rnd", &self.round);
         o.set_if_non_zero("rwcalr", &self.rewards_recalculation_round);
@@ -183,7 +186,7 @@ impl Wire for BlockHeader {
             && self.previous_block_hash.is_wire_zero()
             && self.previous_block_hash512.is_wire_zero()
             && self.current_protocol.is_wire_zero()
-            && self.proposer.is_wire_zero()
+            && self.proposer.as_ref().is_none_or(Wire::is_wire_zero)
             && self.rewards_rate.is_wire_zero()
             && self.round.is_wire_zero()
             && self.rewards_recalculation_round.is_wire_zero()

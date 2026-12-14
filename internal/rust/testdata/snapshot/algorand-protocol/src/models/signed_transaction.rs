@@ -15,7 +15,10 @@ pub struct SignedTransaction {
     /// A transaction carries at most one; only a state proof transaction is valid without one.
     pub signature: Option<Signature>,
     /// Authorizing address used to verify the transaction signature when the account is rekeyed.
-    pub auth_addr: Address,
+    ///
+    /// `None` when unset. The canonical encoding does not tell an unset field from its zero
+    /// value, so the zero value decodes as `None`, and `Some` holding it encodes as `None` does.
+    pub auth_addr: Option<Address>,
     /// An Algorand transaction in canonical wire encoding.
     pub transaction: Transaction,
 }
@@ -25,7 +28,7 @@ impl Wire for SignedTransaction {
         let o = WireObject::new(value, ctx, "SignedTransaction")?;
         Ok(Self {
             signature: Signature::from_wire_fields(&o)?,
-            auth_addr: o.or_zero("sgnr")?,
+            auth_addr: o.non_zero("sgnr")?,
             transaction: o.or_zero("txn")?,
         })
     }
@@ -35,14 +38,14 @@ impl Wire for SignedTransaction {
         if let Some(v) = &self.signature {
             v.to_wire_fields(&mut o);
         }
-        o.set_if_non_zero("sgnr", &self.auth_addr);
+        o.set_if_present_non_zero("sgnr", self.auth_addr.as_ref());
         o.set_if_non_zero("txn", &self.transaction);
         o.finish()
     }
 
     fn is_wire_zero(&self) -> bool {
         self.signature.as_ref().is_none_or(Signature::is_wire_zero)
-            && self.auth_addr.is_wire_zero()
+            && self.auth_addr.as_ref().is_none_or(Wire::is_wire_zero)
             && self.transaction.is_wire_zero()
     }
 }

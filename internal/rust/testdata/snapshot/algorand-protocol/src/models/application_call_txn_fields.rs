@@ -35,7 +35,10 @@ pub struct ApplicationCallTxnFields {
     /// Application state schema in canonical wire encoding.
     pub local_state_schema: RawStateSchema,
     /// Reject application call if current app version is greater than or equal to this value.
-    pub reject_version: u64,
+    ///
+    /// `None` when unset. The canonical encoding does not tell an unset field from its zero
+    /// value, so the zero value decodes as `None`, and `Some` holding it encodes as `None` does.
+    pub reject_version: Option<u64>,
     /// Clear state program bytecode.
     pub clear_state_program: Bytes,
 }
@@ -56,7 +59,7 @@ impl Wire for ApplicationCallTxnFields {
             global_state_schema: o.or_zero("apgs")?,
             application_id: o.or_zero("apid")?,
             local_state_schema: o.or_zero("apls")?,
-            reject_version: o.or_zero("aprv")?,
+            reject_version: o.non_zero("aprv")?,
             clear_state_program: o.or_zero("apsu")?,
         })
     }
@@ -75,7 +78,7 @@ impl Wire for ApplicationCallTxnFields {
         o.set_if_non_zero("apgs", &self.global_state_schema);
         o.set_if_non_zero("apid", &self.application_id);
         o.set_if_non_zero("apls", &self.local_state_schema);
-        o.set_if_non_zero("aprv", &self.reject_version);
+        o.set_if_present_non_zero("aprv", self.reject_version.as_ref());
         o.set_if_non_zero("apsu", &self.clear_state_program);
         o.finish()
     }
@@ -93,7 +96,7 @@ impl Wire for ApplicationCallTxnFields {
             && self.global_state_schema.is_wire_zero()
             && self.application_id.is_wire_zero()
             && self.local_state_schema.is_wire_zero()
-            && self.reject_version.is_wire_zero()
+            && self.reject_version.as_ref().is_none_or(Wire::is_wire_zero)
             && self.clear_state_program.is_wire_zero()
     }
 }

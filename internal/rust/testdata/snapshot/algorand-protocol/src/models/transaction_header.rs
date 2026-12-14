@@ -18,15 +18,24 @@ pub struct TransactionHeader {
     /// Genesis hash.
     pub genesis_hash: Sha512_256Digest,
     /// Atomic transaction group ID.
-    pub group: Sha512_256Digest,
+    ///
+    /// `None` when unset. The canonical encoding does not tell an unset field from its zero
+    /// value, so the zero value decodes as `None`, and `Some` holding it encodes as `None` does.
+    pub group: Option<Sha512_256Digest>,
     /// Last valid round.
     pub last_valid: u64,
     /// 32-byte transaction lease.
-    pub lease: Bytes,
+    ///
+    /// `None` when unset. The canonical encoding does not tell an unset field from its zero
+    /// value, so the zero value decodes as `None`, and `Some` holding it encodes as `None` does.
+    pub lease: Option<[u8; 32]>,
     /// Free-form note bytes.
     pub note: Bytes,
     /// Address to rekey the sender account to.
-    pub rekey_to: Address,
+    ///
+    /// `None` when unset. The canonical encoding does not tell an unset field from its zero
+    /// value, so the zero value decodes as `None`, and `Some` holding it encodes as `None` does.
+    pub rekey_to: Option<Address>,
     /// Sender account address.
     pub sender: Address,
 }
@@ -39,11 +48,11 @@ impl Wire for TransactionHeader {
             first_valid: o.or_zero("fv")?,
             genesis_id: o.or_zero("gen")?,
             genesis_hash: o.or_zero("gh")?,
-            group: o.or_zero("grp")?,
+            group: o.non_zero("grp")?,
             last_valid: o.or_zero("lv")?,
-            lease: o.or_zero("lx")?,
+            lease: o.non_zero("lx")?,
             note: o.or_zero("note")?,
-            rekey_to: o.or_zero("rekey")?,
+            rekey_to: o.non_zero("rekey")?,
             sender: o.or_zero("snd")?,
         })
     }
@@ -54,11 +63,11 @@ impl Wire for TransactionHeader {
         o.set_if_non_zero("fv", &self.first_valid);
         o.set_if_non_zero("gen", &self.genesis_id);
         o.set_if_non_zero("gh", &self.genesis_hash);
-        o.set_if_non_zero("grp", &self.group);
+        o.set_if_present_non_zero("grp", self.group.as_ref());
         o.set_if_non_zero("lv", &self.last_valid);
-        o.set_if_non_zero("lx", &self.lease);
+        o.set_if_present_non_zero("lx", self.lease.as_ref());
         o.set_if_non_zero("note", &self.note);
-        o.set_if_non_zero("rekey", &self.rekey_to);
+        o.set_if_present_non_zero("rekey", self.rekey_to.as_ref());
         o.set_if_non_zero("snd", &self.sender);
         o.finish()
     }
@@ -68,11 +77,11 @@ impl Wire for TransactionHeader {
             && self.first_valid.is_wire_zero()
             && self.genesis_id.is_wire_zero()
             && self.genesis_hash.is_wire_zero()
-            && self.group.is_wire_zero()
+            && self.group.as_ref().is_none_or(Wire::is_wire_zero)
             && self.last_valid.is_wire_zero()
-            && self.lease.is_wire_zero()
+            && self.lease.as_ref().is_none_or(Wire::is_wire_zero)
             && self.note.is_wire_zero()
-            && self.rekey_to.is_wire_zero()
+            && self.rekey_to.as_ref().is_none_or(Wire::is_wire_zero)
             && self.sender.is_wire_zero()
     }
 }

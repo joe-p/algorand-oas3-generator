@@ -349,6 +349,51 @@ func TestExclusive(t *testing.T) {
 	}
 }
 
+// TestZeroIsNone checks that x-algorand-zero-is-none makes a protocol field optional, that
+// x-algorand-byte-length gives a fixed-size array, and that both are rejected where they cannot
+// be generated.
+func TestZeroIsNone(t *testing.T) {
+	root := loadTestDoc(t, `{"openapi": "3.1.0", "paths": {}, "components": {"schemas": {
+		"Inner": {"properties": {"k": {"type": "integer"}}},
+		"Good": {"properties": {
+			"to": {"type": "string", "x-algorand-format": "Address", "x-algorand-zero-is-none": true},
+			"lx": {"type": "string", "format": "byte", "x-algorand-byte-length": 32, "x-algorand-zero-is-none": true},
+			"id": {"type": "integer", "x-algorand-zero-is-none": true},
+			"amt": {"type": "integer"}}},
+		"OnRef": {"properties": {"in": {"$ref": "#/components/schemas/Inner", "x-algorand-zero-is-none": true}}},
+		"BadLength": {"properties": {"lx": {"type": "string", "format": "byte", "x-algorand-byte-length": 0}}}}}}`)
+	components := root.Obj("components").Obj("schemas")
+
+	b := newTestBuilder(root)
+	b.canonical = map[string]bool{"Good": true}
+	if err := b.schemaModel("Good", components.Obj("Good")); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range b.api.decls["Good"].(*structDecl).fields {
+		got = append(got, fmt.Sprintf("%s:%s:%v", f.name, fieldType(f), f.zeroIsNone))
+	}
+	want := []string{"amt:u64:false", "id:Option<u64>:true", "lx:Option<[u8; 32]>:true", "to:Option<Address>:true"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("Good fields = %v, want %v", got, want)
+	}
+
+	for name, want := range map[string]string{
+		"OnRef":     "x-algorand-zero-is-none is only for",
+		"BadLength": "is not a positive integer",
+	} {
+		b := newTestBuilder(root)
+		b.canonical = map[string]bool{name: true, "Inner": true}
+		if err := b.schemaModel(name, components.Obj(name)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("schemaModel(%s) = %v, want %q", name, err, want)
+		}
+	}
+	b = newTestBuilder(root)
+	if err := b.schemaModel("Good", components.Obj("Good")); err == nil || !strings.Contains(err.Error(), "x-algorand-zero-is-none is only for") {
+		t.Errorf("schemaModel of a non-canonical struct = %v", err)
+	}
+}
+
 // TestTagged checks that a tagged schema becomes an enum with a case per tag value and an Unknown
 // case, and that the extension is rejected where it cannot be generated.
 func TestTagged(t *testing.T) {

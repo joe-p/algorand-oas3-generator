@@ -12,7 +12,10 @@ pub struct PaymentTxnFields {
     /// Payment amount in microAlgos.
     pub amount: u64,
     /// Close-remainder-to account address.
-    pub close_remainder_to: Address,
+    ///
+    /// `None` when unset. The canonical encoding does not tell an unset field from its zero
+    /// value, so the zero value decodes as `None`, and `Some` holding it encodes as `None` does.
+    pub close_remainder_to: Option<Address>,
     /// Receiver account address.
     pub receiver: Address,
 }
@@ -22,7 +25,7 @@ impl Wire for PaymentTxnFields {
         let o = WireObject::new(value, ctx, "PaymentTxnFields")?;
         Ok(Self {
             amount: o.or_zero("amt")?,
-            close_remainder_to: o.or_zero("close")?,
+            close_remainder_to: o.non_zero("close")?,
             receiver: o.or_zero("rcv")?,
         })
     }
@@ -30,14 +33,17 @@ impl Wire for PaymentTxnFields {
     fn to_wire(&self, ctx: WireContext) -> WireValue {
         let mut o = WireObjectBuilder::new(ctx.protocol_model());
         o.set_if_non_zero("amt", &self.amount);
-        o.set_if_non_zero("close", &self.close_remainder_to);
+        o.set_if_present_non_zero("close", self.close_remainder_to.as_ref());
         o.set_if_non_zero("rcv", &self.receiver);
         o.finish()
     }
 
     fn is_wire_zero(&self) -> bool {
         self.amount.is_wire_zero()
-            && self.close_remainder_to.is_wire_zero()
+            && self
+                .close_remainder_to
+                .as_ref()
+                .is_none_or(Wire::is_wire_zero)
             && self.receiver.is_wire_zero()
     }
 }

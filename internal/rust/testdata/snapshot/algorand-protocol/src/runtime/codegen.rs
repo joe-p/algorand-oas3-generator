@@ -81,6 +81,16 @@ impl<'a> WireObject<'a> {
         Ok(self.optional(key)?.unwrap_or_default())
     }
 
+    /// The value of a field of a protocol structure whose zero value means that it is unset, or
+    /// `None` if the field is absent or holds its zero value.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the field does not hold a `T`.
+    pub fn non_zero<T: Wire>(&self, key: &str) -> Result<Option<T>, WireError> {
+        Ok(self.optional::<T>(key)?.filter(|v| !v.is_wire_zero()))
+    }
+
     /// Checks that a field of a protocol structure that the structure's case `case` does not use
     /// is absent or holds its zero value.
     ///
@@ -174,6 +184,14 @@ impl WireObjectBuilder {
     pub fn set_if_present<T: Wire>(&mut self, key: &str, value: Option<&T>) {
         if let Some(v) = value {
             self.set(key, v);
+        }
+    }
+
+    /// Sets a field if `value` is `Some` and does not hold its zero value, which means the same
+    /// as `None` in Algorand's canonical encoding.
+    pub fn set_if_present_non_zero<T: Wire>(&mut self, key: &str, value: Option<&T>) {
+        if let Some(v) = value {
+            self.set_if_non_zero(key, v);
         }
     }
 

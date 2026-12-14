@@ -171,8 +171,14 @@ document itself (`model.go`) instead of using `spec.API`:
 - **Fields**: every type implements `Default`, which is the zero value of a
   canonical field, so a model is built with
   `PaymentTxnFields { amount: 5, ..Default::default() }`. Optional fields are
-  `Option<T>`. Byte arrays are `Bytes`, a newtype over `Vec<u8>`, because a
-  blanket `Vec<T>` encoding cannot also encode `Vec<u8>` as msgpack bin.
+  `Option<T>`. A protocol structure's field is optional when the spec marks it
+  `x-algorand-zero-is-none`, because its zero value means that it is unset,
+  such as `rekey_to`, `close_remainder_to`, an asset's `manager`, or `group`:
+  the zero value decodes as `None`, and `Some` holding it encodes as `None`
+  does, since the canonical encoding cannot tell them apart. Byte arrays are
+  `Bytes`, a newtype over `Vec<u8>`, because a blanket `Vec<T>` encoding cannot
+  also encode `Vec<u8>` as msgpack bin; one with `x-algorand-byte-length`,
+  such as `lease`, is a fixed-size `[u8; N]`.
   A struct that contains itself without a `Vec` or map in between cannot be
   laid out in Rust and is an error (`checkRecursion`).
 - **Encodings**: models decode from and encode to both JSON and msgpack. The
@@ -284,8 +290,10 @@ The spec's encoding hints describe what its JSON types cannot:
 differ, `Digest`, a SHA-512/256 digest such as a group ID or genesis hash,
 which becomes `Sha512_256Digest` rather than `Bytes` (on a path or query
 parameter, such as a transaction ID, it is base32), and
-`x-algorand-key-format`, the Go key type of a map, which msgpack keeps (see
-go-algorand's `daemon/algod/api/README.md`). A map in a protocol structure
+`x-algorand-key-format`, the Go key type of a map, which msgpack keeps,
+`x-algorand-byte-length`, the length of a Go byte array, and
+`x-algorand-zero-is-none`, a protocol field whose zero value means that it is
+unset (see go-algorand's `daemon/algod/api/README.md`). A map in a protocol structure
 without a key format fails to generate. For the legacy languages,
 `AlgodCompat` drops the address hints that the legacy spec did not have, as
 go-algorand's `ALGOD_LEGACY_OVERRIDES` does for `algod.oas2.json`; the legacy

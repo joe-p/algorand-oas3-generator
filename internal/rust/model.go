@@ -24,6 +24,10 @@ type field struct {
 	typ  string // the Rust type, without Option
 	// optional is true when the field is an Option.
 	optional bool
+	// zeroIsNone is true for an optional field of a protocol structure marked
+	// x-algorand-zero-is-none, whose zero value means that it is unset: it decodes as None, and
+	// Some holding the zero value is omitted when encoding, as None is.
+	zeroIsNone bool
 	// emptyDefault is true for an array or map of a REST model that may be absent, which is
 	// empty when absent and omitted when empty, rather than an Option.
 	emptyDefault bool
@@ -563,6 +567,14 @@ func (b *builder) resolve(s *spec.Obj, st site) (string, error) {
 		case s.Str("x-algorand-format") == "Digest":
 			return "Sha512_256Digest", nil
 		case s.Str("format") == "byte", s.Str("format") == "binary", s.Str("x-algorand-format") == "base64":
+			if n := s.Get("x-algorand-byte-length"); n != nil {
+				num, _ := n.(json.Number)
+				length, err := strconv.Atoi(string(num))
+				if err != nil || length < 1 {
+					return "", fmt.Errorf("x-algorand-byte-length %v is not a positive integer", n)
+				}
+				return fmt.Sprintf("[u8; %d]", length), nil
+			}
 			return "Bytes", nil
 		}
 		return "String", nil
@@ -903,10 +915,15 @@ func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical, pr
 		}
 		nullable := p.Get("x-nullable") == true
 		f := field{key: key, name: rustName, doc: propertyDoc(p, b.root), typ: typ}
+		zeroIsNone := p.Get("x-algorand-zero-is-none") == true
+		if zeroIsNone && (!canonical || schemaRef(p) != "" || nullable) {
+			return nil, fmt.Errorf("property %s: x-algorand-zero-is-none is only for a protocol structure's inline, non-nullable properties", key)
+		}
 		if canonical {
 			// A nil Go map or slice encodes like an empty one, so only a nullable reference,
 			// a pointer to a struct, is optional.
-			f.optional = nullable && schemaRef(p) != ""
+			f.optional = nullable && schemaRef(p) != "" || zeroIsNone
+			f.zeroIsNone = zeroIsNone
 		} else {
 			f.optional = nullable || !isRequired
 			if f.optional && (strings.HasPrefix(typ, "Vec<") || strings.HasPrefix(typ, "BTreeMap<")) {

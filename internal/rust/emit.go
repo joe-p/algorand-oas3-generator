@@ -629,6 +629,13 @@ func writeStruct(b *strings.Builder, d *structDecl, eq bool) {
 	fmt.Fprintf(b, "pub struct %s {\n", d.name)
 	for _, f := range d.fields {
 		b.WriteString(docComment(f.doc, "    "))
+		if f.zeroIsNone {
+			if f.doc != "" {
+				b.WriteString("    ///\n")
+			}
+			b.WriteString("    /// `None` when unset. The canonical encoding does not tell an unset field from its zero\n")
+			b.WriteString("    /// value, so the zero value decodes as `None`, and `Some` holding it encodes as `None` does.\n")
+		}
 		if f.emptyDefault {
 			if f.doc != "" {
 				b.WriteString("    ///\n")
@@ -674,6 +681,8 @@ func writeStruct(b *strings.Builder, d *structDecl, eq bool) {
 				expr = fmt.Sprintf("%s::from_wire_fields(&o)?", f.typ)
 			case f.tagged != nil:
 				expr = fmt.Sprintf("%s::from_wire_fields(&o, value, ctx)?", f.typ)
+			case f.zeroIsNone:
+				expr = fmt.Sprintf("o.non_zero(%s)?", rustString(f.key))
 			case f.optional:
 				expr = fmt.Sprintf("o.optional(%s)?", rustString(f.key))
 			case d.canonical, f.emptyDefault:
@@ -706,6 +715,8 @@ func writeStruct(b *strings.Builder, d *structDecl, eq bool) {
 			fmt.Fprintf(b, "        if let Some(v) = &self.%s {\n            v.to_wire_fields(&mut o);\n        }\n", f.name)
 		case f.tagged != nil:
 			fmt.Fprintf(b, "        self.%s.to_wire_fields(&mut o);\n", f.name)
+		case f.zeroIsNone:
+			fmt.Fprintf(b, "        o.set_if_present_non_zero(%s, self.%s.as_ref());\n", rustString(f.key), f.name)
 		case f.optional:
 			fmt.Fprintf(b, "        o.set_if_present(%s, self.%s.as_ref());\n", rustString(f.key), f.name)
 		case d.canonical, f.emptyDefault:
@@ -724,6 +735,8 @@ func writeStruct(b *strings.Builder, d *structDecl, eq bool) {
 				conds = append(conds, "self."+f.name+".fields_are_zero()")
 			} else if f.union != nil {
 				conds = append(conds, fmt.Sprintf("self.%s.as_ref().is_none_or(%s::is_wire_zero)", f.name, f.typ))
+			} else if f.zeroIsNone {
+				conds = append(conds, fmt.Sprintf("self.%s.as_ref().is_none_or(Wire::is_wire_zero)", f.name))
 			} else if f.optional {
 				conds = append(conds, "self."+f.name+".is_none()")
 			} else {

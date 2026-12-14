@@ -13,11 +13,17 @@ pub struct ApplyData {
     /// Asset closing amount sent to the asset-close-to account.
     pub asset_closing_amount: u64,
     /// Application index created by this transaction.
-    pub application_index: u64,
+    ///
+    /// `None` when unset. The canonical encoding does not tell an unset field from its zero
+    /// value, so the zero value decodes as `None`, and `Some` holding it encodes as `None` does.
+    pub application_index: Option<u64>,
     /// Closing amount in microAlgos sent to the close-remainder-to account.
     pub closing_amount: u64,
     /// Asset index created by this transaction.
-    pub config_asset: u64,
+    ///
+    /// `None` when unset. The canonical encoding does not tell an unset field from its zero
+    /// value, so the zero value decodes as `None`, and `Some` holding it encodes as `None` does.
+    pub config_asset: Option<u64>,
     /// Application evaluation delta stored in transaction apply data.
     pub eval_delta: TxnEvalDelta,
     /// Rewards applied to the close-remainder-to account, in microAlgos.
@@ -33,9 +39,9 @@ impl Wire for ApplyData {
         let o = WireObject::new(value, ctx, "ApplyData")?;
         Ok(Self {
             asset_closing_amount: o.or_zero("aca")?,
-            application_index: o.or_zero("apid")?,
+            application_index: o.non_zero("apid")?,
             closing_amount: o.or_zero("ca")?,
-            config_asset: o.or_zero("caid")?,
+            config_asset: o.non_zero("caid")?,
             eval_delta: o.or_zero("dt")?,
             close_rewards: o.or_zero("rc")?,
             receiver_rewards: o.or_zero("rr")?,
@@ -46,9 +52,9 @@ impl Wire for ApplyData {
     fn to_wire(&self, ctx: WireContext) -> WireValue {
         let mut o = WireObjectBuilder::new(ctx.protocol_model());
         o.set_if_non_zero("aca", &self.asset_closing_amount);
-        o.set_if_non_zero("apid", &self.application_index);
+        o.set_if_present_non_zero("apid", self.application_index.as_ref());
         o.set_if_non_zero("ca", &self.closing_amount);
-        o.set_if_non_zero("caid", &self.config_asset);
+        o.set_if_present_non_zero("caid", self.config_asset.as_ref());
         o.set_if_non_zero("dt", &self.eval_delta);
         o.set_if_non_zero("rc", &self.close_rewards);
         o.set_if_non_zero("rr", &self.receiver_rewards);
@@ -58,9 +64,12 @@ impl Wire for ApplyData {
 
     fn is_wire_zero(&self) -> bool {
         self.asset_closing_amount.is_wire_zero()
-            && self.application_index.is_wire_zero()
+            && self
+                .application_index
+                .as_ref()
+                .is_none_or(Wire::is_wire_zero)
             && self.closing_amount.is_wire_zero()
-            && self.config_asset.is_wire_zero()
+            && self.config_asset.as_ref().is_none_or(Wire::is_wire_zero)
             && self.eval_delta.is_wire_zero()
             && self.close_rewards.is_wire_zero()
             && self.receiver_rewards.is_wire_zero()

@@ -248,6 +248,24 @@ impl QueryValue for Bytes {
     }
 }
 
+/// A fixed-size byte array, such as a lease: msgpack bin, and a base64 string in JSON. Its zero
+/// value is all zeros.
+impl<const N: usize> Wire for [u8; N] {
+    fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
+        let bytes = Bytes::from_wire(value, ctx)?;
+        bytes
+            .0
+            .try_into()
+            .map_err(|b: Vec<u8>| WireError::new(format!("expected {N} bytes, got {}", b.len())))
+    }
+    fn to_wire(&self, ctx: WireContext) -> WireValue {
+        Bytes(self.to_vec()).to_wire(ctx)
+    }
+    fn is_wire_zero(&self) -> bool {
+        self.iter().all(|&b| b == 0)
+    }
+}
+
 /// An Algorand address: a 32-byte public key, written as base32 with a 4-byte checksum.
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Address(pub [u8; 32]);

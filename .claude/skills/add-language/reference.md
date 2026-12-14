@@ -12,7 +12,7 @@ Use this as the review list for a new generator.
 - [ ] Protocol module = `x-algorand-consensus` roots + transitive references, built first
 - [ ] Canonical = `x-algorand-format` schemas + transitive references (includes `LedgerStateDelta`)
 - [ ] Canonical fields: zero defaults, absent decodes to zero, zero omitted on encode
-- [ ] Canonical optionality: only nullable `$ref`s are optional
+- [ ] Canonical optionality: only nullable `$ref`s and `x-algorand-zero-is-none` fields are optional; a zero-is-none field decodes its zero value as absent and never encodes a zero
 - [ ] Address raw bytes only in canonical msgpack
 - [ ] Go strings in canonical structures are byte strings, not text
 - [ ] Msgpack writer sorts map keys canonically and uses minimal integer encodings
@@ -129,6 +129,7 @@ multisig merging.
 | string + `BlockHash` | `BlockHash` (`blk-` + base32 in JSON) | all-zero |
 | string + `Digest` | `Sha512_256Digest` (base64 in JSON, base32 in path/query/description) | all-zero |
 | string + `format: byte`/`binary` or `x-algorand-format: base64` | `Bytes` (newtype over `Vec<u8>`, msgpack bin) | empty |
+| byte string + `x-algorand-byte-length: N` | `[u8; N]` (same encoding; other lengths fail to decode) | all-zero |
 | array | `Vec<T>` | empty |
 | object with properties / composed | generated struct (inline ones top-level, named after the owner) | `Default` |
 | object with typed `additionalProperties` | `BTreeMap<K, V>`, K from `x-algorand-key-format` | empty |
@@ -142,6 +143,11 @@ multisig merging.
 - Integer map keys are decimal strings in JSON and integers in msgpack (`WireKey` impls in
   `wire.rs`).
 - Integer decoding must accept JSON floats that are exact integers.
+- `x-algorand-zero-is-none` on a protocol structure's inline property (an address, digest, byte
+  array, or ID such as `rekey`, `grp`, `lx`, `apid`) makes it optional: absent or zero decodes as
+  `None` (`WireObject::non_zero`), and `Some(zero)` is omitted like `None`
+  (`set_if_present_non_zero`), so each encoding has one meaning. On a `$ref`, a nullable
+  property, or a REST model it is an error.
 
 ## Enums
 

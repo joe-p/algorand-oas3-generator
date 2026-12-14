@@ -12,11 +12,17 @@ pub struct AssetTransferTxnFields {
     /// Asset amount transferred.
     pub asset_amount: u64,
     /// Asset close-to account address.
-    pub asset_close_to: Address,
+    ///
+    /// `None` when unset. The canonical encoding does not tell an unset field from its zero
+    /// value, so the zero value decodes as `None`, and `Some` holding it encodes as `None` does.
+    pub asset_close_to: Option<Address>,
     /// Asset receiver account address.
     pub asset_receiver: Address,
     /// Asset sender account address for clawback transfers.
-    pub asset_sender: Address,
+    ///
+    /// `None` when unset. The canonical encoding does not tell an unset field from its zero
+    /// value, so the zero value decodes as `None`, and `Some` holding it encodes as `None` does.
+    pub asset_sender: Option<Address>,
     /// Asset index being transferred.
     pub xfer_asset: u64,
 }
@@ -26,9 +32,9 @@ impl Wire for AssetTransferTxnFields {
         let o = WireObject::new(value, ctx, "AssetTransferTxnFields")?;
         Ok(Self {
             asset_amount: o.or_zero("aamt")?,
-            asset_close_to: o.or_zero("aclose")?,
+            asset_close_to: o.non_zero("aclose")?,
             asset_receiver: o.or_zero("arcv")?,
-            asset_sender: o.or_zero("asnd")?,
+            asset_sender: o.non_zero("asnd")?,
             xfer_asset: o.or_zero("xaid")?,
         })
     }
@@ -36,18 +42,18 @@ impl Wire for AssetTransferTxnFields {
     fn to_wire(&self, ctx: WireContext) -> WireValue {
         let mut o = WireObjectBuilder::new(ctx.protocol_model());
         o.set_if_non_zero("aamt", &self.asset_amount);
-        o.set_if_non_zero("aclose", &self.asset_close_to);
+        o.set_if_present_non_zero("aclose", self.asset_close_to.as_ref());
         o.set_if_non_zero("arcv", &self.asset_receiver);
-        o.set_if_non_zero("asnd", &self.asset_sender);
+        o.set_if_present_non_zero("asnd", self.asset_sender.as_ref());
         o.set_if_non_zero("xaid", &self.xfer_asset);
         o.finish()
     }
 
     fn is_wire_zero(&self) -> bool {
         self.asset_amount.is_wire_zero()
-            && self.asset_close_to.is_wire_zero()
+            && self.asset_close_to.as_ref().is_none_or(Wire::is_wire_zero)
             && self.asset_receiver.is_wire_zero()
-            && self.asset_sender.is_wire_zero()
+            && self.asset_sender.as_ref().is_none_or(Wire::is_wire_zero)
             && self.xfer_asset.is_wire_zero()
     }
 }
