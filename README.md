@@ -203,6 +203,16 @@ document itself (`model.go`) instead of using `spec.API`:
   since its keys are single letters. The legacy
   generators ignore the extension, since `SignedTransaction` is opaque to
   them.
+- **Tagged unions**: a protocol structure whose tag property decides which of
+  its other properties it uses, which the spec marks with
+  `x-algorand-tagged`, is an enum with a case per value of the tag's enum.
+  `ValueDelta` is `SetBytes(ByteString)`, `SetUint(u64)`, or `Delete`, by its
+  `at` (`DeltaAction`), whose `x-enum-varnames` name the cases. A tag it does
+  not list, including the zero value (its `Default`), decodes as `Other`,
+  which keeps every field, so that a new action round-trips. A listed tag with
+  a field its case does not use fails to decode. Without a `name`, the
+  extension makes the schema itself the enum; the form with a `name`, a union
+  held by a field, is for `Transaction` and is not generated yet.
 - **Clients**: `AlgodClient` and `IndexerClient` have one `async fn` per
   operation returning `Result<T, Error>`. Path parameters and other required
   parameters are arguments. The optional ones are fields of a generated

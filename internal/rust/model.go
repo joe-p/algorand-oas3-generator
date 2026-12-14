@@ -91,12 +91,41 @@ type unionCase struct {
 	doc       string // the kind enum's x-enum-descriptions entry, or the property's description
 }
 
+// taggedDecl is a generated enum from x-algorand-tagged without a name: a protocol structure
+// whose tag property, which references an enum, decides which of its other properties it uses,
+// such as ValueDelta. It has a case for each of the tag enum's values, holding the property that
+// value uses, if any, and an Other case for any other tag, holding every property.
+type taggedDecl struct {
+	name string
+	doc  string
+	// tag is the member that holds the tag, such as ValueDelta's "at".
+	tag field
+	// members are the Other case's fields: every property, in key order, the tag among them.
+	members  []field
+	variants []taggedVariant
+}
+
+// taggedVariant is a case of a taggedDecl.
+type taggedVariant struct {
+	name     string // the Rust variant name, such as "SetBytes"
+	doc      string // the tag enum's x-enum-descriptions entry
+	tagConst string // the tag enum's constant, such as "SET_BYTES"
+	// member indexes the member that the case holds, or is -1 for a case that holds none.
+	member int
+	// unused indexes the members that the case does not use, apart from the tag.
+	unused []int
+}
+
+// otherVariant is the name of a taggedDecl's case for the tags it does not list.
+const otherVariant = "Other"
+
 type decl interface{ declName() string }
 
 func (d *structDecl) declName() string  { return d.name }
 func (d *enumDecl) declName() string    { return d.name }
 func (d *intEnumDecl) declName() string { return d.name }
 func (d *unionDecl) declName() string   { return d.name }
+func (d *taggedDecl) declName() string  { return d.name }
 
 // param is a parameter of an operation.
 type param struct {
@@ -613,6 +642,16 @@ func (b *builder) schemaModel(name string, s *spec.Obj) error {
 	if b.sources[name] == source {
 		return nil
 	}
+	if s.Has("x-algorand-tagged") {
+		d := &taggedDecl{name: name}
+		if _, err := b.addDecl(d, source, b.protocol[name]); err != nil {
+			return err
+		}
+		if err := b.tagged(d, s); err != nil {
+			return fmt.Errorf("schema %s: x-algorand-tagged: %w", name, err)
+		}
+		return nil
+	}
 	// Reserve the name before building, so that a recursive reference finds it.
 	d := &structDecl{name: name}
 	if _, err := b.addDecl(d, source, b.protocol[name]); err != nil {
@@ -860,6 +899,143 @@ func (b *builder) exclusiveKeys(ext, s *spec.Obj, canonical bool, path string) (
 		return nil, fmt.Errorf("kinds %s has no values", kind)
 	}
 	return u, nil
+}
+
+// tagged builds d from the object schema s, which has x-algorand-tagged without a name: its tag
+// property references an enum, and variants lists, for each of the enum's values, the properties
+// that value uses. The tag and the variants' properties are all of s's properties.
+func (b *builder) tagged(d *taggedDecl, s *spec.Obj) error {
+	ext := s.Obj("x-algorand-tagged")
+	if ext.Has("name") {
+		return fmt.Errorf("a named union, held by a field, is not supported yet")
+	}
+	if !b.canonical[d.name] {
+		// Absent means zero only in Algorand's canonical encoding.
+		return fmt.Errorf("only protocol structures can be tagged unions")
+	}
+	if s.Has("allOf") || s.Has("additionalProperties") {
+		return fmt.Errorf("a tagged union may only declare properties")
+	}
+	d.doc = s.Str("description")
+	props := s.Obj("properties")
+	if props == nil {
+		return fmt.Errorf("a tagged union needs properties")
+	}
+
+	// Every property is a member of the Other case.
+	keys := append([]string(nil), props.Keys...)
+	sort.Strings(keys)
+	index := map[string]int{}
+	names := map[string]string{}
+	owner := &structDecl{name: d.name}
+	for _, key := range keys {
+		p := props.Obj(key)
+		if p.Get("x-nullable") == true {
+			return fmt.Errorf("property %s is nullable", key)
+		}
+		goName := p.Str("x-go-name")
+		if goName == "" {
+			goName = upperCamel(key)
+		}
+		rustName := ident(snake(goName))
+		if !validIdent(rustName) {
+			return fmt.Errorf("property %s would be named %s, which is not an identifier", key, rustName)
+		}
+		if prev, ok := names[rustName]; ok {
+			return fmt.Errorf("properties %s and %s would both be named %s", prev, key, rustName)
+		}
+		names[rustName] = key
+		st := site{owner: owner, path: d.name + "." + key, nestedName: upperCamel(goName), canonical: true, protocol: b.protocol[d.name]}
+		typ, err := b.resolve(p, st)
+		if err != nil {
+			return fmt.Errorf("property %s: %w", key, err)
+		}
+		index[key] = len(d.members)
+		d.members = append(d.members, field{key: key, name: rustName, doc: propertyDoc(p, b.root), typ: typ})
+	}
+
+	tagKey := ext.Str("tag")
+	i, ok := index[tagKey]
+	if !ok {
+		return fmt.Errorf("tag %q is not a property", tagKey)
+	}
+	d.tag = d.members[i]
+	ref := schemaRef(props.Obj(tagKey))
+	enum, _ := spec.ResolvePointer(b.root, ref).(*spec.Obj)
+	if !strings.HasPrefix(ref, schemaPrefix) || enum == nil || !enum.Has("enum") {
+		return fmt.Errorf("tag %s does not reference an enum schema", tagKey)
+	}
+	values, varnames, descriptions := enum.Arr("enum"), enum.Arr("x-enum-varnames"), enum.Arr("x-enum-descriptions")
+
+	used := map[string]bool{tagKey: true}
+	variantNames := map[string]bool{otherVariant: true}
+	covered := map[int]bool{}
+	for _, v := range ext.Arr("variants") {
+		variant, ok := v.(*spec.Obj)
+		if !ok {
+			return fmt.Errorf("invalid variant %v", v)
+		}
+		// The spec is decoded with json.Number, so values compare by their text.
+		value := fmt.Sprint(variant.Get("value"))
+		pos := -1
+		for j, ev := range values {
+			if fmt.Sprint(ev) == value {
+				pos = j
+			}
+		}
+		if pos < 0 {
+			return fmt.Errorf("variant %s is not a value of %s", value, ref)
+		}
+		if covered[pos] {
+			return fmt.Errorf("variant %s is listed twice", value)
+		}
+		covered[pos] = true
+		named := value
+		if pos < len(varnames) {
+			named = fmt.Sprint(varnames[pos])
+		}
+		tv := taggedVariant{name: upperCamel(named), tagConst: enumCaseName(named), member: -1}
+		if !validIdent(tv.name) || variantNames[tv.name] {
+			return fmt.Errorf("variant %s would be named %s, which is not an identifier or is taken", value, tv.name)
+		}
+		variantNames[tv.name] = true
+		if pos < len(descriptions) {
+			tv.doc = fmt.Sprint(descriptions[pos])
+		}
+		uses := variant.Arr("properties")
+		if len(uses) > 1 {
+			return fmt.Errorf("variant %s uses %d properties; a variant with more than one is not supported yet", value, len(uses))
+		}
+		for _, u := range uses {
+			key, _ := u.(string)
+			j, ok := index[key]
+			if !ok || key == tagKey {
+				return fmt.Errorf("variant %s uses %q, which is not a property other than the tag", value, key)
+			}
+			if used[key] {
+				return fmt.Errorf("property %s is used by two variants", key)
+			}
+			used[key] = true
+			tv.member = j
+		}
+		d.variants = append(d.variants, tv)
+	}
+	if len(covered) != len(values) {
+		return fmt.Errorf("x-algorand-tagged needs a variant for each of the %d values of %s", len(values), ref)
+	}
+	for _, key := range keys {
+		if !used[key] {
+			return fmt.Errorf("property %s is used by no variant", key)
+		}
+	}
+	for vi := range d.variants {
+		for j, m := range d.members {
+			if m.key != tagKey && j != d.variants[vi].member {
+				d.variants[vi].unused = append(d.variants[vi].unused, j)
+			}
+		}
+	}
+	return nil
 }
 
 // unionCases resolves the types of u's cases, the properties of the object schema s, as owner's
@@ -1355,11 +1531,27 @@ func checkNames(a *api) error {
 // checkRecursion rejects structs that contain themselves without an indirection, which Rust
 // cannot lay out. A Vec or BTreeMap is an indirection; a field or an Option is not.
 func checkRecursion(a *api) error {
-	all := map[string]*structDecl{}
+	// all holds, for each struct and tagged union, the types it holds directly.
+	all := map[string][]string{}
 	for _, set := range []map[string]decl{a.protocol, a.decls} {
 		for name, d := range set {
-			if s, ok := d.(*structDecl); ok {
-				all[name] = s
+			switch d := d.(type) {
+			case *structDecl:
+				for _, f := range d.fields {
+					if f.union == nil {
+						all[name] = append(all[name], f.typ)
+						continue
+					}
+					// A union holds its cases' values directly, as a field would.
+					for _, c := range f.union.cases {
+						all[name] = append(all[name], c.typ)
+					}
+				}
+			case *taggedDecl:
+				all[name] = []string{}
+				for _, m := range d.members {
+					all[name] = append(all[name], m.typ)
+				}
 			}
 		}
 	}
@@ -1373,20 +1565,10 @@ func checkRecursion(a *api) error {
 			return nil
 		}
 		state[name] = 1
-		for _, f := range all[name].fields {
-			// A union holds its cases' values directly, as a field would.
-			typs := []string{f.typ}
-			if f.union != nil {
-				typs = typs[:0]
-				for _, c := range f.union.cases {
-					typs = append(typs, c.typ)
-				}
-			}
-			for _, typ := range typs {
-				if _, ok := all[typ]; ok {
-					if err := visit(typ, append(path, name)); err != nil {
-						return err
-					}
+		for _, typ := range all[name] {
+			if _, ok := all[typ]; ok {
+				if err := visit(typ, append(path, name)); err != nil {
+					return err
 				}
 			}
 		}

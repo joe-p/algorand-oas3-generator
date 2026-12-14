@@ -25,6 +25,7 @@ Use this as the review list for a new generator.
 - [ ] Enums are open; integer enums use `x-enum-varnames` / `x-enum-descriptions`; string enums use `x-enum-varnames` when present; zero case omitted
 - [ ] Enums de-duplicated by name + values, with fallback names on clash
 - [ ] `x-algorand-exclusive` property sets are one optional tagged union; zero counts as absent; more than one set fails to decode
+- [ ] `x-algorand-tagged` schemas are enums by tag value plus an `Other` case keeping every field; unused fields set fail to decode
 - [ ] Names from `x-go-name`, else Go-initialism camel case
 - [ ] Every collision is an error (types, members, params, wire keys, enum cases, shadowing, reserved names)
 - [ ] Language-specific hazards checked (Rust: recursive structs, rustdoc doctests/links, glob-import ambiguity)
@@ -180,6 +181,24 @@ multisig merging.
   protocol module: `referencedSchemas` follows the `$ref` inside the extension.
 - Only canonical structures may have it, a kind that is not a property or is nullable is an error,
   and `checkRecursion` follows the cases' types, since a union holds them without indirection.
+
+## Tagged unions
+
+`tagged`, `writeTagged`, `WireObject::unused` in `wire.rs`.
+
+- `x-algorand-tagged` without a `name` on a protocol structure (`ValueDelta`) makes the schema an
+  enum. `tag` names the property that references an enum (`at`, `DeltaAction`); `variants` lists,
+  for each of the enum's values, the properties that value uses (zero or one; more is an error for
+  now). Every enum value needs a variant, every property is the tag or used by exactly one
+  variant, and the enum's `x-enum-varnames` and `x-enum-descriptions` name and document the cases.
+- Cases: a unit case for a variant without properties, a one-field case otherwise, and `Other`
+  holding every property (named from `x-go-name`) for a tag not listed. `Default` is `Other` with
+  every field zero, which is also the zero value; the case offers its tag (`delta_action`).
+- Decoding reads the tag, then for a listed one checks that the properties its case does not use
+  are zero (an error naming the key otherwise) and reads its property; any other tag gives
+  `Other`. Encoding writes the tag and the case's property unless zero.
+- With a `name`, the union would be a field of the struct beside its other properties, as
+  `Transaction`'s fields beside its header; that form is rejected until it is implemented.
 
 ## Names
 

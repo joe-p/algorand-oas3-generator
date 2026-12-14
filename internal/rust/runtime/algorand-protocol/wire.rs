@@ -305,6 +305,16 @@ impl<'a> WireObject<'a> {
         Ok(self.optional(key)?.unwrap_or_default())
     }
 
+    /// Checks that a field of a protocol structure that the structure's case `case` does not use
+    /// is absent or holds its zero value.
+    pub fn unused<T: Wire + Default>(&self, key: &str, case: &str) -> Result<(), WireError> {
+        let value: T = self.or_zero(key)?;
+        if value.is_wire_zero() {
+            return Ok(());
+        }
+        Err(WireError::new(format!("not used by {}", case)).prefixed(key).prefixed(self.type_name))
+    }
+
     /// Decodes a field of a protocol structure that belongs to a set of which at most one may be
     /// set, such as a signed transaction's signatures. Unless the field is absent or holds its
     /// zero value, it is stored in `slot` as `variant`; if another field of the set named `group`

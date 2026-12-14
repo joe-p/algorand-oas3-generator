@@ -26,12 +26,17 @@ func modelFile(d decl, runtime string) string {
 	b.WriteString(header)
 	b.WriteString("\n#[allow(unused_imports)]\nuse super::*;\n")
 	fmt.Fprintf(&b, "#[allow(unused_imports)]\nuse %s;\n", runtime)
-	if s, ok := d.(*structDecl); ok {
-		for _, f := range s.fields {
-			if strings.Contains(f.typ, "BTreeMap<") {
-				b.WriteString("use std::collections::BTreeMap;\n")
-				break
-			}
+	var members []field
+	switch d := d.(type) {
+	case *structDecl:
+		members = d.fields
+	case *taggedDecl:
+		members = d.members
+	}
+	for _, f := range members {
+		if strings.Contains(f.typ, "BTreeMap<") {
+			b.WriteString("use std::collections::BTreeMap;\n")
+			break
 		}
 	}
 	b.WriteString("\n")
@@ -44,6 +49,8 @@ func modelFile(d decl, runtime string) string {
 		writeIntEnum(&b, d)
 	case *unionDecl:
 		writeUnion(&b, d)
+	case *taggedDecl:
+		writeTagged(&b, d)
 	}
 	return b.String()
 }
@@ -170,6 +177,122 @@ func writeUnion(b *strings.Builder, d *unionDecl) {
 	for _, c := range d.cases {
 		fmt.Fprintf(b, "            %s::%s(v) => v.is_wire_zero(),\n", d.name, c.name)
 	}
+	b.WriteString("        }\n    }\n}\n")
+}
+
+// writeTagged writes the enum of a tagged union and its Wire implementation. A listed tag decodes
+// as its case, which is an error if a property the case does not use is set; any other tag
+// decodes as the Other case, which keeps every property.
+func writeTagged(b *strings.Builder, d *taggedDecl) {
+	tag := d.tag
+	b.WriteString(docComment(d.doc, ""))
+	if d.doc != "" {
+		b.WriteString("///\n")
+	}
+	fmt.Fprintf(b, "/// A protocol structure in Algorand's canonical encoding, whose `%s` decides which of its other\n", tag.key)
+	b.WriteString("/// fields it uses: each case holds those fields, and is encoded with its tag. Absent fields hold\n")
+	b.WriteString("/// their zero values, and fields holding their zero values are omitted when encoding.\n")
+	b.WriteString("#[derive(Clone, Debug, PartialEq)]\n")
+	fmt.Fprintf(b, "pub enum %s {\n", d.name)
+	for _, v := range d.variants {
+		b.WriteString(docComment(v.doc, "    "))
+		if v.member < 0 {
+			fmt.Fprintf(b, "    %s,\n", v.name)
+		} else {
+			fmt.Fprintf(b, "    %s(%s),\n", v.name, d.members[v.member].typ)
+		}
+	}
+	fmt.Fprintf(b, "    /// A value whose `%s` is not listed here, such as the zero value, with every field as it is.\n", tag.key)
+	fmt.Fprintf(b, "    %s {\n", otherVariant)
+	for _, m := range d.members {
+		b.WriteString(docComment(m.doc, "        "))
+		fmt.Fprintf(b, "        %s: %s,\n", m.name, m.typ)
+	}
+	b.WriteString("    },\n}\n\n")
+
+	// otherPattern binds the Other case's members to f0, f1, and so on, so that a member cannot
+	// shadow a local variable.
+	var binds, zeros []string
+	for i, m := range d.members {
+		binds = append(binds, fmt.Sprintf("%s: f%d", m.name, i))
+		zeros = append(zeros, fmt.Sprintf("f%d.is_wire_zero()", i))
+	}
+	otherPattern := fmt.Sprintf("%s::%s { %s }", d.name, otherVariant, strings.Join(binds, ", "))
+	tagConst := func(v taggedVariant) string { return tag.typ + "::" + v.tagConst }
+
+	fmt.Fprintf(b, "/// The zero value, every field zero, which is the %s case.\n", otherVariant)
+	fmt.Fprintf(b, "impl Default for %s {\n    fn default() -> Self {\n        %s::%s {\n", d.name, d.name, otherVariant)
+	for _, m := range d.members {
+		fmt.Fprintf(b, "            %s: Default::default(),\n", m.name)
+	}
+	b.WriteString("        }\n    }\n}\n\n")
+
+	fmt.Fprintf(b, "impl %s {\n", d.name)
+	fmt.Fprintf(b, "    /// The value of `%s`, which decides the case.\n", tag.key)
+	fmt.Fprintf(b, "    pub fn %s(&self) -> %s {\n        match self {\n", ident(snake(tag.typ)), tag.typ)
+	for _, v := range d.variants {
+		pattern := d.name + "::" + v.name
+		if v.member >= 0 {
+			pattern += "(_)"
+		}
+		fmt.Fprintf(b, "            %s => %s,\n", pattern, tagConst(v))
+	}
+	fmt.Fprintf(b, "            %s::%s { %s, .. } => %s.clone(),\n", d.name, otherVariant, tag.name, tag.name)
+	b.WriteString("        }\n    }\n}\n\n")
+
+	fmt.Fprintf(b, "impl Wire for %s {\n", d.name)
+	b.WriteString("    fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {\n")
+	fmt.Fprintf(b, "        let o = WireObject::new(value, ctx, %s)?;\n", rustString(d.name))
+	fmt.Fprintf(b, "        let tag: %s = o.or_zero(%s)?;\n", tag.typ, rustString(tag.key))
+	for _, v := range d.variants {
+		fmt.Fprintf(b, "        if tag == %s {\n", tagConst(v))
+		for _, j := range v.unused {
+			m := d.members[j]
+			fmt.Fprintf(b, "            o.unused::<%s>(%s, %s)?;\n", m.typ, rustString(m.key), rustString(v.name))
+		}
+		if v.member < 0 {
+			fmt.Fprintf(b, "            return Ok(%s::%s);\n", d.name, v.name)
+		} else {
+			fmt.Fprintf(b, "            return Ok(%s::%s(o.or_zero(%s)?));\n", d.name, v.name, rustString(d.members[v.member].key))
+		}
+		b.WriteString("        }\n")
+	}
+	fmt.Fprintf(b, "        Ok(%s::%s {\n", d.name, otherVariant)
+	for _, m := range d.members {
+		if m.key == tag.key {
+			fmt.Fprintf(b, "            %s: tag,\n", m.name)
+		} else {
+			fmt.Fprintf(b, "            %s: o.or_zero(%s)?,\n", m.name, rustString(m.key))
+		}
+	}
+	b.WriteString("        })\n    }\n\n")
+
+	b.WriteString("    fn to_wire(&self, ctx: WireContext) -> WireValue {\n")
+	b.WriteString("        let mut o = WireObjectBuilder::new(ctx.model(true));\n        match self {\n")
+	for _, v := range d.variants {
+		if v.member < 0 {
+			fmt.Fprintf(b, "            %s::%s => o.set_if_non_zero(%s, &%s),\n", d.name, v.name, rustString(tag.key), tagConst(v))
+			continue
+		}
+		fmt.Fprintf(b, "            %s::%s(v) => {\n", d.name, v.name)
+		fmt.Fprintf(b, "                o.set_if_non_zero(%s, &%s);\n", rustString(tag.key), tagConst(v))
+		fmt.Fprintf(b, "                o.set_if_non_zero(%s, v);\n            }\n", rustString(d.members[v.member].key))
+	}
+	fmt.Fprintf(b, "            %s => {\n", otherPattern)
+	for i, m := range d.members {
+		fmt.Fprintf(b, "                o.set_if_non_zero(%s, f%d);\n", rustString(m.key), i)
+	}
+	b.WriteString("            }\n        }\n        o.finish()\n    }\n\n")
+
+	b.WriteString("    fn is_wire_zero(&self) -> bool {\n        match self {\n")
+	for _, v := range d.variants {
+		if v.member < 0 {
+			fmt.Fprintf(b, "            %s::%s => %s.is_wire_zero(),\n", d.name, v.name, tagConst(v))
+		} else {
+			fmt.Fprintf(b, "            %s::%s(v) => %s.is_wire_zero() && v.is_wire_zero(),\n", d.name, v.name, tagConst(v))
+		}
+	}
+	fmt.Fprintf(b, "            %s => %s,\n", otherPattern, strings.Join(zeros, " && "))
 	b.WriteString("        }\n    }\n}\n")
 }
 

@@ -258,6 +258,34 @@ mod canonical_models {
     }
 
     #[test]
+    fn value_deltas_are_tagged_by_action() {
+        for (delta, json) in [
+            (ValueDelta::SetBytes(ByteString::from("v")), r#"{"at":1,"bs":"v"}"#),
+            (ValueDelta::SetUint(7), r#"{"at":2,"ui":7}"#),
+            // A zero uint is omitted, but the action keeps the case.
+            (ValueDelta::SetUint(0), r#"{"at":2}"#),
+            (ValueDelta::Delete, r#"{"at":3}"#),
+        ] {
+            assert_eq!(delta.encode(WireFormat::Json), json.as_bytes().to_vec());
+            assert_eq!(ValueDelta::decode(json.as_bytes(), WireFormat::Json).unwrap(), delta);
+            assert_eq!(ValueDelta::decode(&delta.encode(WireFormat::Msgpack), WireFormat::Msgpack).unwrap(), delta);
+            assert!(!delta.is_wire_zero());
+        }
+        assert_eq!(ValueDelta::Delete.delta_action(), DeltaAction::DELETE);
+
+        // An action not listed here keeps every field, and so does the zero value.
+        let future = ValueDelta::decode(br#"{"at":9,"bs":"x","ui":1}"#, WireFormat::Json).unwrap();
+        assert_eq!(future, ValueDelta::Other { action: DeltaAction(9), bytes: ByteString::from("x"), uint: 1 });
+        assert_eq!(future.encode(WireFormat::Json), br#"{"at":9,"bs":"x","ui":1}"#.to_vec());
+        assert!(ValueDelta::default().is_wire_zero());
+        assert_eq!(ValueDelta::decode(b"{}", WireFormat::Json).unwrap(), ValueDelta::default());
+
+        // A listed action with a field it does not use is invalid.
+        let err = ValueDelta::decode(br#"{"at":3,"ui":1}"#, WireFormat::Json).unwrap_err();
+        assert_eq!(err.path, vec!["ValueDelta".to_owned(), "ui".to_owned()]);
+    }
+
+    #[test]
     fn absent_fields_decode_as_zero() {
         let txn = Transaction::decode(br#"{"type":"pay"}"#, WireFormat::Json).unwrap();
         assert_eq!(txn.amount, 0);
@@ -289,15 +317,14 @@ mod canonical_models {
         let data = delta.to_msgpack();
         let decoded = TxnEvalDelta::decode(&data, WireFormat::Msgpack).unwrap();
         let value = &decoded.local_deltas[&3][&ByteString(vec![0xff])];
-        assert_eq!(value.action, 1);
-        assert_eq!(value.bytes, ByteString(vec![0xfe]));
+        assert_eq!(value, &ValueDelta::SetBytes(ByteString(vec![0xfe])));
         assert_eq!(decoded.logs, vec![ByteString(vec![0xfd])]);
         assert_eq!(decoded.encode(WireFormat::Msgpack), data);
 
         // JSON has decimal-string integer keys, and plain strings.
         let from_json =
             TxnEvalDelta::decode(br#"{"ld":{"3":{"k":{"at":2,"ui":7}}},"lg":["hi"]}"#, WireFormat::Json).unwrap();
-        assert_eq!(from_json.local_deltas[&3][&ByteString::from("k")].uint, 7);
+        assert_eq!(from_json.local_deltas[&3][&ByteString::from("k")], ValueDelta::SetUint(7));
         assert_eq!(from_json.logs, vec![ByteString::from("hi")]);
     }
 }

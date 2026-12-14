@@ -7,23 +7,70 @@ use crate::runtime::*;
 
 /// A single key/value state change in canonical wire encoding.
 ///
-/// A protocol structure in Algorand's canonical encoding: an absent field holds its zero
-/// value, its `Default`, and fields holding their zero values are omitted when encoding.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ValueDelta {
-    /// Delta action (1=SetBytes, 2=SetUint, 3=Delete).
-    pub action: u64,
-    /// Byte-slice value. Lossy in JSON: non-UTF-8 bytes are replaced with U+FFFD. Use format=msgpack for lossless encoding.
-    pub bytes: ByteString,
-    /// Uint value.
-    pub uint: u64,
+/// A protocol structure in Algorand's canonical encoding, whose `at` decides which of its other
+/// fields it uses: each case holds those fields, and is encoded with its tag. Absent fields hold
+/// their zero values, and fields holding their zero values are omitted when encoding.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ValueDelta {
+    /// Stores a byte slice at the key.
+    SetBytes(ByteString),
+    /// Stores a uint at the key.
+    SetUint(u64),
+    /// Deletes the key.
+    Delete,
+    /// A value whose `at` is not listed here, such as the zero value, with every field as it is.
+    Other {
+        /// The action that a delta performs on a key in a key/value store.
+        action: DeltaAction,
+        /// Byte-slice value. Lossy in JSON: non-UTF-8 bytes are replaced with U+FFFD. Use format=msgpack for lossless encoding.
+        bytes: ByteString,
+        /// Uint value.
+        uint: u64,
+    },
+}
+
+/// The zero value, every field zero, which is the Other case.
+impl Default for ValueDelta {
+    fn default() -> Self {
+        ValueDelta::Other {
+            action: Default::default(),
+            bytes: Default::default(),
+            uint: Default::default(),
+        }
+    }
+}
+
+impl ValueDelta {
+    /// The value of `at`, which decides the case.
+    pub fn delta_action(&self) -> DeltaAction {
+        match self {
+            ValueDelta::SetBytes(_) => DeltaAction::SET_BYTES,
+            ValueDelta::SetUint(_) => DeltaAction::SET_UINT,
+            ValueDelta::Delete => DeltaAction::DELETE,
+            ValueDelta::Other { action, .. } => action.clone(),
+        }
+    }
 }
 
 impl Wire for ValueDelta {
     fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
         let o = WireObject::new(value, ctx, "ValueDelta")?;
-        Ok(ValueDelta {
-            action: o.or_zero("at")?,
+        let tag: DeltaAction = o.or_zero("at")?;
+        if tag == DeltaAction::SET_BYTES {
+            o.unused::<u64>("ui", "SetBytes")?;
+            return Ok(ValueDelta::SetBytes(o.or_zero("bs")?));
+        }
+        if tag == DeltaAction::SET_UINT {
+            o.unused::<ByteString>("bs", "SetUint")?;
+            return Ok(ValueDelta::SetUint(o.or_zero("ui")?));
+        }
+        if tag == DeltaAction::DELETE {
+            o.unused::<ByteString>("bs", "Delete")?;
+            o.unused::<u64>("ui", "Delete")?;
+            return Ok(ValueDelta::Delete);
+        }
+        Ok(ValueDelta::Other {
+            action: tag,
             bytes: o.or_zero("bs")?,
             uint: o.or_zero("ui")?,
         })
@@ -31,15 +78,31 @@ impl Wire for ValueDelta {
 
     fn to_wire(&self, ctx: WireContext) -> WireValue {
         let mut o = WireObjectBuilder::new(ctx.model(true));
-        o.set_if_non_zero("at", &self.action);
-        o.set_if_non_zero("bs", &self.bytes);
-        o.set_if_non_zero("ui", &self.uint);
+        match self {
+            ValueDelta::SetBytes(v) => {
+                o.set_if_non_zero("at", &DeltaAction::SET_BYTES);
+                o.set_if_non_zero("bs", v);
+            }
+            ValueDelta::SetUint(v) => {
+                o.set_if_non_zero("at", &DeltaAction::SET_UINT);
+                o.set_if_non_zero("ui", v);
+            }
+            ValueDelta::Delete => o.set_if_non_zero("at", &DeltaAction::DELETE),
+            ValueDelta::Other { action: f0, bytes: f1, uint: f2 } => {
+                o.set_if_non_zero("at", f0);
+                o.set_if_non_zero("bs", f1);
+                o.set_if_non_zero("ui", f2);
+            }
+        }
         o.finish()
     }
 
     fn is_wire_zero(&self) -> bool {
-        self.action.is_wire_zero()
-            && self.bytes.is_wire_zero()
-            && self.uint.is_wire_zero()
+        match self {
+            ValueDelta::SetBytes(v) => DeltaAction::SET_BYTES.is_wire_zero() && v.is_wire_zero(),
+            ValueDelta::SetUint(v) => DeltaAction::SET_UINT.is_wire_zero() && v.is_wire_zero(),
+            ValueDelta::Delete => DeltaAction::DELETE.is_wire_zero(),
+            ValueDelta::Other { action: f0, bytes: f1, uint: f2 } => f0.is_wire_zero() && f1.is_wire_zero() && f2.is_wire_zero(),
+        }
     }
 }

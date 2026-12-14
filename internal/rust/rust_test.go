@@ -333,6 +333,59 @@ func TestExclusive(t *testing.T) {
 	}
 }
 
+// TestTagged checks that a tagged schema becomes an enum with a case per tag value and an Other
+// case, and that the extension is rejected where it cannot be generated.
+func TestTagged(t *testing.T) {
+	tagged := func(variants string) string {
+		return `{"properties": {"t": {"$ref": "#/components/schemas/Kind"}, "a": {"type": "string", "format": "byte"}, "n": {"type": "integer"}},
+			"x-algorand-tagged": {"tag": "t", "variants": [` + variants + `]}}`
+	}
+	root := loadTestDoc(t, `{"openapi": "3.1.0", "paths": {}, "components": {"schemas": {
+		"Kind": {"type": "integer", "enum": [1, 2, 3], "x-enum-varnames": ["Bytes", "Number", "Empty"], "x-enum-descriptions": ["B.", "N.", "E."]},
+		"Good": `+tagged(`{"value": 1, "properties": ["a"]}, {"value": 2, "properties": ["n"]}, {"value": 3, "properties": []}`)+`,
+		"Missing": `+tagged(`{"value": 1, "properties": ["a"]}, {"value": 2, "properties": ["n"]}`)+`,
+		"Twice": `+tagged(`{"value": 1, "properties": ["a"]}, {"value": 2, "properties": ["a", "n"]}, {"value": 3, "properties": []}`)+`,
+		"Unused": `+tagged(`{"value": 1, "properties": ["a"]}, {"value": 2, "properties": []}, {"value": 3, "properties": []}`)+`,
+		"NotAValue": `+tagged(`{"value": 1, "properties": ["a"]}, {"value": 2, "properties": ["n"]}, {"value": 4, "properties": []}`)+`}}}`)
+	components := root.Obj("components").Obj("schemas")
+
+	b := newTestBuilder(root)
+	b.canonical = map[string]bool{"Good": true}
+	if err := b.schemaModel("Good", components.Obj("Good")); err != nil {
+		t.Fatal(err)
+	}
+	d, ok := b.api.decls["Good"].(*taggedDecl)
+	if !ok {
+		t.Fatalf("Good = %T", b.api.decls["Good"])
+	}
+	var got []string
+	for _, v := range d.variants {
+		got = append(got, fmt.Sprintf("%s:%s:%d:%v", v.name, v.tagConst, v.member, v.unused))
+	}
+	// The members are a, n, t in key order.
+	want := []string{"Bytes:BYTES:0:[1]", "Number:NUMBER:1:[0]", "Empty:EMPTY:-1:[0 1]"}
+	if strings.Join(got, " ") != strings.Join(want, " ") || d.tag.key != "t" || d.tag.typ != "Kind" {
+		t.Errorf("Good variants = %v, tag %+v; want %v", got, d.tag, want)
+	}
+
+	for name, want := range map[string]string{
+		"Missing":   "needs a variant for each of the 3 values",
+		"Twice":     "more than one is not supported yet",
+		"Unused":    "property n is used by no variant",
+		"NotAValue": "variant 4 is not a value",
+	} {
+		b := newTestBuilder(root)
+		b.canonical = map[string]bool{name: true}
+		if err := b.schemaModel(name, components.Obj(name)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("schemaModel(%s) = %v, want %q", name, err, want)
+		}
+	}
+	b = newTestBuilder(root)
+	if err := b.schemaModel("Good", components.Obj("Good")); err == nil || !strings.Contains(err.Error(), "only protocol structures") {
+		t.Errorf("schemaModel of a non-canonical union = %v", err)
+	}
+}
+
 func loadTestDoc(t *testing.T, doc string) *spec.Obj {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "spec.json")
