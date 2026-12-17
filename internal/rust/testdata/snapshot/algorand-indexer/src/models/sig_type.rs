@@ -22,7 +22,7 @@ pub enum SigType {
     Sig,
     Msig,
     Lsig,
-    Pqsig,
+    SaltedKeySig,
     /// A value not listed here, kept as it is.
     Unknown(UnknownValue<Self>),
 }
@@ -41,7 +41,7 @@ impl OpenEnum for SigType {
             "sig" => Some(Self::Sig),
             "msig" => Some(Self::Msig),
             "lsig" => Some(Self::Lsig),
-            "pqsig" => Some(Self::Pqsig),
+            "pqsig" => Some(Self::SaltedKeySig),
             _ => None,
         }
     }
@@ -55,7 +55,7 @@ impl SigType {
             Self::Sig => "sig",
             Self::Msig => "msig",
             Self::Lsig => "lsig",
-            Self::Pqsig => "pqsig",
+            Self::SaltedKeySig => "pqsig",
             Self::Unknown(value) => value.get(),
         }
     }

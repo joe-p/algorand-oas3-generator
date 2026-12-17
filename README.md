@@ -206,13 +206,13 @@ document itself (`model.go`) instead of using `spec.API`:
   sets at most one, which the spec marks with `x-algorand-exclusive`, are one
   `Option` holding an enum with a case per property. `SignedTransaction` has
   `signature: Option<Signature>`, with `Signature::Sig`, `Msig`, `Lsig`, and
-  `Pqsig`, in place of its `sig`, `msig`, `lsig`, and `pqsig` fields. The
+  `SaltedKeySig`, in place of its `sig`, `msig`, `lsig`, and `pqsig` fields. The
   cases come from the string enum that `kinds` references, `SigType`, whose
   values are the properties' keys and whose `x-enum-descriptions` document the
   cases, and `Signature::sig_type` returns the case's `SigType`. A property
   holding its zero value counts as absent, and decoding a structure with more
   than one of them is an error, since a node rejects it. `LogicSignature` has
-  `delegation: Option<Delegation>` (`Sig`, `Msig`, `Lmsig`, `Pqsig`; `None` for
+  `delegation: Option<Delegation>` (`Sig`, `Msig`, `Lmsig`, `SaltedKeySig`; `None` for
   a contract account), and `ResourceRef` has `resource: Option<Resource>`
   (`Address`, `Asset`, `App`, `Holding`, `Locals`, `Box`; `None` for an entry
   that adds box quota), whose cases `ResourceRefType`'s `x-enum-varnames` name,

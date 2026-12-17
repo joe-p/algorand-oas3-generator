@@ -21,7 +21,7 @@ pub enum LogicSigDelegationType {
     /// A multisignature of the program and the multisig address, so that it cannot delegate another address with the same members.
     Lmsig,
     /// A salted-key signature of the program and the delegating address.
-    Pqsig,
+    SaltedKeySig,
     /// A value not listed here, kept as it is.
     Unknown(UnknownValue<Self>),
 }
@@ -40,7 +40,7 @@ impl OpenEnum for LogicSigDelegationType {
             "sig" => Some(Self::Sig),
             "msig" => Some(Self::Msig),
             "lmsig" => Some(Self::Lmsig),
-            "pqsig" => Some(Self::Pqsig),
+            "pqsig" => Some(Self::SaltedKeySig),
             _ => None,
         }
     }
@@ -54,7 +54,7 @@ impl LogicSigDelegationType {
             Self::Sig => "sig",
             Self::Msig => "msig",
             Self::Lmsig => "lmsig",
-            Self::Pqsig => "pqsig",
+            Self::SaltedKeySig => "pqsig",
             Self::Unknown(value) => value.get(),
         }
     }

@@ -22,7 +22,7 @@ pub enum Signature {
     /// A logic signature.
     Lsig(LogicSignature),
     /// A salted-key signature, which is tagged with its signature scheme.
-    Pqsig(SaltedKeySignature),
+    SaltedKeySig(SaltedKeySignature),
 }
 
 impl Signature {
@@ -33,7 +33,7 @@ impl Signature {
             Self::Sig(_) => SigType::Sig,
             Self::Msig(_) => SigType::Msig,
             Self::Lsig(_) => SigType::Lsig,
-            Self::Pqsig(_) => SigType::Pqsig,
+            Self::SaltedKeySig(_) => SigType::SaltedKeySig,
         }
     }
 
@@ -43,7 +43,7 @@ impl Signature {
         o.exclusive(&mut value, "Signature", "sig", Self::Sig)?;
         o.exclusive(&mut value, "Signature", "msig", Self::Msig)?;
         o.exclusive(&mut value, "Signature", "lsig", Self::Lsig)?;
-        o.exclusive(&mut value, "Signature", "pqsig", Self::Pqsig)?;
+        o.exclusive(&mut value, "Signature", "pqsig", Self::SaltedKeySig)?;
         Ok(value)
     }
 
@@ -53,7 +53,7 @@ impl Signature {
             Self::Sig(v) => o.set_if_non_zero("sig", v),
             Self::Msig(v) => o.set_if_non_zero("msig", v),
             Self::Lsig(v) => o.set_if_non_zero("lsig", v),
-            Self::Pqsig(v) => o.set_if_non_zero("pqsig", v),
+            Self::SaltedKeySig(v) => o.set_if_non_zero("pqsig", v),
         }
     }
 
@@ -63,7 +63,7 @@ impl Signature {
             Self::Sig(v) => v.is_wire_zero(),
             Self::Msig(v) => v.is_wire_zero(),
             Self::Lsig(v) => v.is_wire_zero(),
-            Self::Pqsig(v) => v.is_wire_zero(),
+            Self::SaltedKeySig(v) => v.is_wire_zero(),
         }
     }
 }

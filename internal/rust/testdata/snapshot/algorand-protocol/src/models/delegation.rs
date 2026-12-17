@@ -22,7 +22,7 @@ pub enum Delegation {
     /// A multisignature of the program and the multisig address, so that it cannot delegate another address with the same members.
     Lmsig(MultisigSignature),
     /// A salted-key signature of the program and the delegating address.
-    Pqsig(SaltedKeySignature),
+    SaltedKeySig(SaltedKeySignature),
 }
 
 impl Delegation {
@@ -33,7 +33,7 @@ impl Delegation {
             Self::Sig(_) => LogicSigDelegationType::Sig,
             Self::Msig(_) => LogicSigDelegationType::Msig,
             Self::Lmsig(_) => LogicSigDelegationType::Lmsig,
-            Self::Pqsig(_) => LogicSigDelegationType::Pqsig,
+            Self::SaltedKeySig(_) => LogicSigDelegationType::SaltedKeySig,
         }
     }
 
@@ -43,7 +43,7 @@ impl Delegation {
         o.exclusive(&mut value, "Delegation", "sig", Self::Sig)?;
         o.exclusive(&mut value, "Delegation", "msig", Self::Msig)?;
         o.exclusive(&mut value, "Delegation", "lmsig", Self::Lmsig)?;
-        o.exclusive(&mut value, "Delegation", "pqsig", Self::Pqsig)?;
+        o.exclusive(&mut value, "Delegation", "pqsig", Self::SaltedKeySig)?;
         Ok(value)
     }
 
@@ -53,7 +53,7 @@ impl Delegation {
             Self::Sig(v) => o.set_if_non_zero("sig", v),
             Self::Msig(v) => o.set_if_non_zero("msig", v),
             Self::Lmsig(v) => o.set_if_non_zero("lmsig", v),
-            Self::Pqsig(v) => o.set_if_non_zero("pqsig", v),
+            Self::SaltedKeySig(v) => o.set_if_non_zero("pqsig", v),
         }
     }
 
@@ -62,7 +62,7 @@ impl Delegation {
         match self {
             Self::Sig(v) => v.is_wire_zero(),
             Self::Msig(v) | Self::Lmsig(v) => v.is_wire_zero(),
-            Self::Pqsig(v) => v.is_wire_zero(),
+            Self::SaltedKeySig(v) => v.is_wire_zero(),
         }
     }
 }
