@@ -47,7 +47,7 @@ func TestSnapshot(t *testing.T) {
 }
 
 // TestSpecForms checks that the OpenAPI 3.1 and Swagger 2.0 forms of the test spec, api.oas3.json
-// and api.oas2.json (converted by go-algorand's oas3to2.py), generate the same code.
+// and api.oas2.json (converted by go-algorand's specgen), generate the same code.
 func TestSpecForms(t *testing.T) {
 	snapshot.Compare(t, "api.oas2.json", generateTo(t, "api.oas3.json"), generateTo(t, "api.oas2.json"))
 }

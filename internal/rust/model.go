@@ -830,6 +830,9 @@ func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical, pr
 			goName = embedded
 		}
 		rustName := ident(snake(goName))
+		if r, ok := memberRenames[d.name+"."+embedded]; ok {
+			rustName = r
+		}
 		st := site{owner: d, path: path + "." + embedded, nestedName: embedded, canonical: canonical, protocol: protocol}
 		typ, err := b.resolve(part, st)
 		if err != nil {
@@ -898,6 +901,9 @@ func (b *builder) structDecl(name string, s *spec.Obj, doc string, canonical, pr
 			goName = upperCamel(key)
 		}
 		rustName := ident(snake(goName))
+		if r, ok := memberRenames[d.name+"."+key]; ok {
+			rustName = r
+		}
 		if err := addName(rustName, "property "+key); err != nil {
 			return nil, err
 		}

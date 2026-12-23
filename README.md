@@ -65,15 +65,14 @@ OpenAPI 3 constructs are normalized before parsing (see `normalize` in
   an SDK `types` package type.
 - A `requestBody` becomes a body parameter named by `x-body-name`.
 - For algod, a few settings in `AlgodCompat` reproduce the types of the legacy
-  `algod.oas2.json` (they mirror `ALGOD_NAMED_OPAQUE_SCHEMAS`,
-  `ALGOD_INLINED_ENUM_SCHEMAS`, and `ALGOD_LEGACY_OVERRIDES` in go-algorand's
-  `oas3to2.py`): `LedgerStateDelta` stays a named opaque schema; integer
+  `algod.oas2.json` (they mirror `algodOAS2Options` in go-algorand's
+  `daemon/algod/api/specgen/oas2.go`): `LedgerStateDelta` stays a named opaque schema; integer
   formats that the legacy spec left out are dropped, so Java keeps `Long`
   rather than `BigInteger`; references to the named enum schemas, such as
   `TransactionType` and `SigType`, are inlined as the legacy spec declared
   them; and the account information and transaction proof endpoints use the
   shared `format` parameter again, which the spec gives only `json` there.
-  Schemas whose references are inlined are removed, as `oas3to2.py` drops the
+  Schemas whose references are inlined are removed, as `specgen` drops the
   definitions that are then unreferenced.
 
 Schema constructs that the generated types cannot represent are errors rather
@@ -366,7 +365,7 @@ review `git diff`: only documentation and ordering changes are expected.
 The legacy languages' `TestSpecForms` checks that the two forms of
 `internal/spec/testdata/api.oas3.json`, a small spec written for the tests,
 generate identical code: the OpenAPI 3.1 spec and its Swagger 2.0 form
-(`api.oas2.json`, converted with go-algorand's `oas3to2.py`). The real specs
+(`api.oas2.json`, converted with go-algorand's `specgen`). The real specs
 cannot be compared this way: `algod.oas2.json` is the legacy-compatible spec,
 not an input of this generator. Rust skips the check, because the conversion
 drops `x-go-name` and the msgpack media types.

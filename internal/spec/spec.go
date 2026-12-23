@@ -133,7 +133,7 @@ func normalize(doc *Obj, compat Compat) error {
 	*doc = *rewritten.(*Obj)
 	schemas = doc.Obj("components").Obj("schemas")
 
-	// Nothing refers to an inlined schema any more, and oas3to2.py drops such definitions from the
+	// Nothing refers to an inlined schema any more, and specgen drops such definitions from the
 	// legacy spec. A generator that walks every schema, such as Java's for Enums.java, would
 	// otherwise find them.
 	for name := range inline {

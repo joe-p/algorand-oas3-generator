@@ -68,9 +68,9 @@ var AlgodCompat = Compat{
 	modelSkip:     []string{"PostParticipationResponse", "ParticipationKey", "ParticipationKeysResponse"},
 	privateModels: []string{"GetPeersResponse"},
 	// The settings below reproduce the types of the legacy algod.oas2.json; they mirror
-	// ALGOD_NAMED_OPAQUE_SCHEMAS and ALGOD_LEGACY_OVERRIDES in go-algorand's oas3to2.py.
+	// algodOAS2Options in go-algorand's daemon/algod/api/specgen/oas2.go.
 	namedOpaqueSchemas: []string{"LedgerStateDelta"},
-	// These mirror ALGOD_INLINED_ENUM_SCHEMAS.
+	// These mirror inlinedEnumSchemas.
 	inlinedEnumSchemas: []string{
 		"AccountApplicationsInclude", "AccountInformationExclude", "AccountStatus", "BoxesInclude",
 		"JsonResponseFormat", "PeerStatusConnectionType", "PeerStatusNetworkType", "ProofHashType",
@@ -96,7 +96,7 @@ var AlgodCompat = Compat{
 		"#/components/schemas/PendingTransactionResponse/properties/close-rewards",
 		"#/components/responses/PendingTransactionsResponse/schema/properties/total-transactions",
 	},
-	// These mirror the x-algorand-format removals in ALGOD_LEGACY_OVERRIDES.
+	// These mirror the x-algorand-format removals in specgen/oas2.go.
 	droppedAddressHints: []string{
 		"#/components/parameters/address",
 		"#/components/schemas/Account/properties/address",

@@ -29,9 +29,60 @@ func typeName(schema string) string {
 	return schema
 }
 
-// memberRenames gives Rust names to the members of tagged unions, keyed by schema and property
-// key, whose own names would need a raw identifier, such as Transaction's type.
-var memberRenames = map[string]string{"Transaction.type": "txn_type"}
+// memberRenames gives Rust names to struct fields, allOf members, and tagged union members,
+// keyed by "<Schema>.<wire-key>" (or "<Schema>.<EmbeddedSchema>" for allOf parts), where the
+// spec's wire key or Go field name would produce a keyword, terse abbreviation, or awkward
+// Rust field name.
+var memberRenames = map[string]string{
+	"AccountDeltas.Accts":                "accounts",
+	"AppResourceRecord.Addr":             "address",
+	"AppResourceRecord.Aidx":             "app_id",
+	"ApplyData.apid":                     "application_index",
+	"AssetResourceRecord.Addr":           "address",
+	"AssetResourceRecord.Aidx":           "asset_id",
+	"BalanceRecord.Addr":                 "address",
+	"Block.txns":                         "transactions",
+	"BlockHeader.prev":                   "previous_block_hash",
+	"BlockHeader.prev512":                "previous_block_hash512",
+	"BlockHeader.ts":                     "timestamp",
+	"EquivocationVoteAuthenticator.cred": "credential",
+	"EquivocationVoteAuthenticator.sig":  "signatures",
+	"Genesis.alloc":                      "allocations",
+	"Genesis.id":                         "id",
+	"Genesis.proto":                      "protocol",
+	"GenesisAccountData.sel":             "selection_pk",
+	"GenesisAccountData.stprf":           "state_proof_pk",
+	"GenesisAccountData.vote":            "vote_pk",
+	"HeartbeatTxnFields.a":               "address",
+	"HeartbeatTxnFields.c":               "challenge_discount",
+	"HeartbeatTxnFields.kd":              "key_dilution",
+	"HeartbeatTxnFields.prf":             "proof",
+	"HeartbeatTxnFields.sd":              "seed",
+	"HeartbeatTxnFields.vid":             "vote_id",
+	"LedgerStateDelta.Accts":             "accounts",
+	"LedgerStateDelta.Hdr":               "header",
+	"MultisigSignature.subsig":           "subsignatures",
+	"MultisigSubsig.pk":                  "public_key",
+	"MultisigSubsig.s":                   "signature",
+	"SigSlotCommit.l":                    "lower_sig_weight",
+	"SigSlotCommit.s":                    "signature",
+	"SignedTransaction.txn":              "transaction",
+	"StateProofParticipant.p":            "verifier",
+	"StateProofReveal.p":                 "participant",
+	"StateProofTrackingData.n":           "next_round",
+	"StateProofTrackingData.t":           "online_total_weight",
+	"StateProofTrackingData.v":           "voters_commitment",
+	"StateProofTxnFields.spmsg":          "state_proof_message",
+	"Transaction.TransactionHeader":      "header",
+	"Transaction.type":                   "txn_type",
+	"TxnCommitments.txn":                 "transactions_root",
+	"TxnCommitments.txn256":              "transactions_root_sha256",
+	"TxnCommitments.txn512":              "transactions_root_sha512",
+	"TxnEvalDelta.sa":                    "shared_accounts",
+	"UpgradeVote.upgradedelay":           "upgrade_delay",
+	"VoteAuthenticator.cred":             "credential",
+	"VoteAuthenticator.sig":              "signature",
+}
 
 // rustKeywords are the strict and reserved keywords, which must be written as raw identifiers
 // (r#type) to be used as names.
