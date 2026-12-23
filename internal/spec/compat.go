@@ -91,7 +91,7 @@ var AlgodCompat = Compat{
 		"post /v2/participation/generate/{address} last",
 	},
 	droppedFormats: []string{
-		"#/components/schemas/GenesisAllocation/properties/state/properties/onl",
+		"#/components/schemas/GenesisAccountData/properties/onl",
 		"#/components/schemas/LightBlockHeaderProof/properties/treedepth",
 		"#/components/schemas/PendingTransactionResponse/properties/close-rewards",
 		"#/components/responses/PendingTransactionsResponse/schema/properties/total-transactions",
