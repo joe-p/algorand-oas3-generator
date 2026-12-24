@@ -2,7 +2,11 @@
 
 use super::{TransactionFields, TransactionHeader};
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
-use crate::runtime::{Wire, WireContext, WireError, WireValue};
+use crate::runtime::{
+    canonical_bytes, inner_transaction_id, tx_group_id, HashId, Hashable, ProtocolError,
+    TransactionId, Wire, WireContext, WireError, WireValue, MAX_TX_GROUP_SIZE,
+};
+use alloc::vec::Vec;
 
 /// An Algorand transaction in canonical wire encoding.
 ///
@@ -34,5 +38,117 @@ impl Wire for Transaction {
 
     fn is_wire_zero(&self) -> bool {
         self.header.is_wire_zero() && self.fields.fields_are_zero()
+    }
+}
+
+impl Hashable for Transaction {
+    const HASH_ID: HashId = HashId::Transaction;
+}
+
+impl Transaction {
+    /// The transaction ID: the SHA-512/256 of the transaction's signing bytes.
+    pub fn id(&self) -> TransactionId {
+        <Self as Hashable>::hash_obj(self)
+    }
+
+    /// The transaction ID with the group field cleared, as group IDs commit to transactions.
+    pub fn id_without_group(&self) -> TransactionId {
+        let mut transaction = self.clone();
+        transaction.header.group = None;
+        transaction.id()
+    }
+
+    /// The ID of an inner transaction, given its parent transaction ID and index.
+    pub fn inner_id(&self, parent: TransactionId, index: u64) -> TransactionId {
+        inner_transaction_id(parent, index, &canonical_bytes(self))
+    }
+
+    /// The bytes a signature covers: "TX" followed by the canonical msgpack encoding.
+    pub fn signing_bytes(&self) -> Vec<u8> {
+        <Self as Hashable>::signing_bytes(self)
+    }
+
+    /// Computes the group ID of transactions that do not yet belong to a group.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the group is larger than 16 transactions or a transaction already has a group.
+    pub fn group_id(transactions: &[Transaction]) -> Result<TransactionId, ProtocolError> {
+        if transactions.len() > MAX_TX_GROUP_SIZE {
+            return Err(ProtocolError::new("transaction group is too large"));
+        }
+        let mut txids = Vec::with_capacity(transactions.len());
+        for transaction in transactions {
+            if transaction
+                .header
+                .group
+                .is_some_and(|group| group != TransactionId::ZERO)
+            {
+                return Err(ProtocolError::new("transaction already has a group"));
+            }
+            txids.push(transaction.id_without_group());
+        }
+        Ok(tx_group_id(&txids))
+    }
+
+    /// Computes a group ID and sets it on every transaction.
+    ///
+    /// # Errors
+    ///
+    /// Fails as group_id does.
+    pub fn assign_group(transactions: &mut [Transaction]) -> Result<TransactionId, ProtocolError> {
+        let group = Self::group_id(transactions)?;
+        for transaction in transactions {
+            transaction.header.group = Some(group);
+        }
+        Ok(group)
+    }
+
+    /// Checks a transaction group's group ID and returns it.
+    ///
+    /// A single transaction with no group is valid and returns the zero ID.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the group is empty in a multi-transaction group, the transactions carry
+    /// inconsistent group IDs, a transaction is duplicated, or the group ID does not match.
+    pub fn check_group(transactions: &[Transaction]) -> Result<TransactionId, ProtocolError> {
+        let Some(first) = transactions.first() else {
+            return Ok(TransactionId::ZERO);
+        };
+        let Some(group) = first
+            .header
+            .group
+            .filter(|group| *group != TransactionId::ZERO)
+        else {
+            if transactions.len() == 1 {
+                return Ok(TransactionId::ZERO);
+            }
+            return Err(ProtocolError::new(
+                "transaction in a multi-transaction group has no group",
+            ));
+        };
+        let mut txids = Vec::with_capacity(transactions.len());
+        for transaction in transactions {
+            let transaction_group = transaction
+                .header
+                .group
+                .filter(|group| *group != TransactionId::ZERO);
+            if transaction_group != Some(group) {
+                return Err(ProtocolError::new("transaction group values do not match"));
+            }
+            let txid = transaction.id_without_group();
+            if txids.contains(&txid) {
+                return Err(ProtocolError::new("duplicate transaction in group"));
+            }
+            txids.push(txid);
+        }
+        let computed = tx_group_id(&txids);
+        if computed != group {
+            return Err(ProtocolError::new(
+                "group ID does not match the transactions",
+            ));
+        }
+        Ok(computed)
     }
 }

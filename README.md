@@ -269,15 +269,21 @@ The crates depend on each other, on `sha2` and `data-encoding` for
 SHA-512/256, base32, and base64, both without their `std` features, and on
 `reqwest` behind the feature. The
 runtime is copied from `internal/rust/runtime`, one directory per crate: JSON
-and msgpack coding, `Address`, `BlockHash`, `Sha512_256Digest`, `Bytes`, and
+and msgpack coding, the `HashId` table, derived addresses, transaction and group
+IDs, signing preimages, `Address`, `BlockHash`, `Sha512_256Digest`, `Bytes`, and
 `ByteString` go into `algorand-protocol`, and HTTP into `algorand-http`. The
-runtime covers only what the models need to decode and encode exactly.
-Behaviour that consensus defines over the models, such as transaction and
-group IDs, the bytes each kind of signature is made over, restoring the
-genesis ID and hash of a block's transactions, and merging multisig
-signatures, belongs in the SDK built on these crates, which hashes with
-`Sha512_256Digest::hash`. `WireValue` and every `Wire` type decode and encode
-with the same pair of methods, `decode(data, format)` and `encode(format)`.
+protocol runtime provides the deterministic protocol helpers in
+`protocol.rs`: logic-sig, multisig, application, special, and salted/PQ
+addresses (with canonical-salt selection and the Ed25519 point check),
+transaction, inner-transaction, and group IDs, signing bytes for transactions,
+programs, multisig/PQ delegations, messages, and TEAL data, block, genesis,
+in-block transaction, and flat payset hashes, and restoration of a block
+transaction's genesis ID and hash. It does not verify signatures, check fees or
+minimum balances, or implement merkle trees; callers sign the returned bytes
+with the cryptographic library of their choice. Multisig signature merging is
+provided without verification. `WireValue` and every `Wire` type decode and
+encode with the same pair of methods, `decode(data, format)` and
+`encode(format)`.
 The items that only generated code uses are not part of the documented API:
 `WireObject`, `WireObjectBuilder`, and `QueryValue`, in the protocol
 runtime's `codegen.rs`, are re-exported from the `#[doc(hidden)]` module
@@ -326,7 +332,7 @@ tagged `private` or `experimental`. Schemas used only inside an
 | `internal/java` | Java emitter, ported from the Java generator's `JavaGenerator` |
 | `internal/typescript` | TypeScript emitter and type overrides, ported from `typescript_templates` |
 | `internal/python` | Python emitter in the style of the SDK's openapi-generator models |
-| `internal/rust` | Rust emitter: the document walk (`model.go`), source output (`emit.go`), naming (`names.go`), the workspace and its scaffold (`rust.go`), and the Rust runtime of each crate (`runtime`) |
+| `internal/rust` | Rust emitter: the document walk (`model.go`), source output (`emit.go`), naming (`names.go`), the workspace and its scaffold (`rust.go`), protocol model methods (`protocol_impls.go`), and the Rust runtime of each crate (`runtime`) |
 | `internal/snapshot` | Helpers for the snapshot tests |
 
 Each language package exports one function, `Generate`. The legacy languages

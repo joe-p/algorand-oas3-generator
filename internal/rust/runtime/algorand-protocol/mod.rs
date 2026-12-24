@@ -6,9 +6,11 @@
 mod bytes;
 mod codegen;
 mod encoding;
+mod protocol;
 mod wire;
 
 pub use bytes::*;
+pub use protocol::*;
 pub use wire::*;
 
 /// The items that the generated models and clients use. They are not part of the public API.

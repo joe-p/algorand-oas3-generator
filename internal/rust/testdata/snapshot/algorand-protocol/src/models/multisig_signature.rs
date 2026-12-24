@@ -2,7 +2,10 @@
 
 use super::MultisigSubsig;
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
-use crate::runtime::{Wire, WireContext, WireError, WireValue};
+use crate::runtime::{
+    multisig_address, multisig_program_signing_bytes, Address, ProtocolError, Wire, WireContext,
+    WireError, WireValue,
+};
 use alloc::vec::Vec;
 
 /// Multisig signature structure.
@@ -41,5 +44,76 @@ impl Wire for MultisigSignature {
         self.subsignatures.is_wire_zero()
             && self.threshold.is_wire_zero()
             && self.version.is_wire_zero()
+    }
+}
+
+impl MultisigSignature {
+    /// Derives the multisig account address.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the parameters are invalid or a public key is not 32 bytes.
+    pub fn address(&self) -> Result<Address, ProtocolError> {
+        let version = u8::try_from(self.version)
+            .map_err(|_| ProtocolError::new("multisig version is out of range"))?;
+        let threshold = u8::try_from(self.threshold)
+            .map_err(|_| ProtocolError::new("multisig threshold is out of range"))?;
+        let public_keys: Vec<&[u8]> = self
+            .subsignatures
+            .iter()
+            .map(|subsig| subsig.public_key.as_ref())
+            .collect();
+        multisig_address(version, threshold, &public_keys)
+    }
+
+    /// The number of non-empty subsignatures.
+    pub fn signature_count(&self) -> usize {
+        self.subsignatures
+            .iter()
+            .filter(|subsig| !subsig.signature.is_empty())
+            .count()
+    }
+
+    /// The bytes signed when this multisig delegates a logic program.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the multisig address cannot be derived.
+    pub fn delegation_signing_bytes(&self, program: &[u8]) -> Result<Vec<u8>, ProtocolError> {
+        Ok(multisig_program_signing_bytes(self.address()?, program))
+    }
+
+    /// Merges two partial signatures of the same multisig account.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the parameters or public keys differ, or two subsignatures conflict.
+    pub fn merge(&self, other: &Self) -> Result<Self, ProtocolError> {
+        if self.version != other.version
+            || self.threshold != other.threshold
+            || self.subsignatures.len() != other.subsignatures.len()
+        {
+            return Err(ProtocolError::new("multisig parameters do not match"));
+        }
+        let mut out = self.clone();
+        for (i, (a, b)) in self
+            .subsignatures
+            .iter()
+            .zip(&other.subsignatures)
+            .enumerate()
+        {
+            if a.public_key != b.public_key {
+                return Err(ProtocolError::new("multisig public keys do not match"));
+            }
+            if b.signature.is_empty() {
+                continue;
+            }
+            if a.signature.is_empty() {
+                out.subsignatures[i].signature = b.signature.clone();
+            } else if a.signature != b.signature {
+                return Err(ProtocolError::new("conflicting multisig subsignatures"));
+            }
+        }
+        Ok(out)
     }
 }

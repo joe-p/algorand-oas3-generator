@@ -18,8 +18,13 @@ pub use algorand_http::{
     ApiError, BoxFuture, Error, HttpRequest, HttpResponse, HttpTransport, Method, TransportError,
 };
 pub use algorand_protocol::{
-    Address, BlockHash, ByteString, Bytes, OpenEnum, ParseError, Sha512_256Digest, TransactionId,
-    UnknownValue, Wire, WireError, WireFormat, WireValue,
+    app_address, canonical_address_salt, canonical_bytes, hash_bytes, hash_sha256, hash_sha512,
+    inner_transaction_id, is_edwards25519_point, logic_signature_address, message_signing_bytes,
+    multisig_address, multisig_program_signing_bytes, payset_commit_flat, payset_commit_genesis,
+    program_signing_bytes, salted_address, salted_key_program_signing_bytes, special_address,
+    state_proof_sender, teal_sign_data, tx_group_id, Address, BlockHash, ByteString, Bytes, HashId,
+    Hashable, OpenEnum, ParseError, ProtocolError, Sha512_256Digest, SigScheme, TransactionId,
+    UnknownValue, Wire, WireError, WireFormat, WireValue, MAX_TX_GROUP_SIZE, MULTISIG_ADDR_PREFIX,
 };
 
 pub use client::*;

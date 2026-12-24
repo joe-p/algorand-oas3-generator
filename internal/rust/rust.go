@@ -195,7 +195,7 @@ func generateFiles(apis []*api) (map[string]string, error) {
 	protocolEq := eqTypes(protocol)
 	for n, d := range protocol {
 		files[ProtocolCrate+"/src/models/"+bareIdent(ident(snake(n)))+".rs"] =
-			modelFile(d, declNames(protocol), protocolSources("crate::runtime"), protocolEq)
+			modelFile(d, declNames(protocol), protocolSources("crate::runtime"), protocolEq, protocolImpls[d.declName()])
 	}
 	for _, a := range apis {
 		// An API's models refer to its own declarations and to the protocol models.
@@ -213,7 +213,7 @@ func generateFiles(apis []*api) (map[string]string, error) {
 		runtime := protocolSources(ProtocolLib)
 		files[dir+"client.rs"] = clientFile(a, models, importSource{HTTPLib, httpRuntime}, runtime)
 		for n, d := range a.decls {
-			files[dir+"models/"+bareIdent(ident(snake(n)))+".rs"] = modelFile(d, models, runtime, eq)
+			files[dir+"models/"+bareIdent(ident(snake(n)))+".rs"] = modelFile(d, models, runtime, eq, apiImpls[a.name][d.declName()])
 		}
 		files[dir+"models/mod.rs"] = modelsModule(a.decls, a.protocol)
 	}
@@ -362,8 +362,15 @@ func scaffoldFiles(apis []*api) map[string]string {
 			"pub use " + HTTPLib + "::{ApiError, BoxFuture, Error, HttpRequest, HttpResponse, HttpTransport, Method, TransportError};\n" +
 			"#[cfg(feature = \"reqwest\")]\npub use " + HTTPLib + "::ReqwestTransport;\n" +
 			"pub use " + ProtocolLib + "::{\n" +
-			"    Address, BlockHash, ByteString, Bytes, OpenEnum, ParseError, Sha512_256Digest, TransactionId, UnknownValue,\n" +
-			"    Wire, WireError, WireFormat, WireValue,\n};\n\n" +
+			"    app_address, canonical_address_salt, canonical_bytes, hash_bytes, hash_sha256, hash_sha512,\n" +
+			"    inner_transaction_id, is_edwards25519_point, logic_signature_address, message_signing_bytes,\n" +
+			"    multisig_address, multisig_program_signing_bytes, payset_commit_flat, payset_commit_genesis,\n" +
+			"    program_signing_bytes,\n" +
+			"    salted_address, salted_key_program_signing_bytes, special_address,\n" +
+			"    state_proof_sender, teal_sign_data, tx_group_id,\n" +
+			"    Address, BlockHash, ByteString, Bytes, HashId, Hashable, OpenEnum, ParseError, ProtocolError,\n" +
+			"    Sha512_256Digest, SigScheme, TransactionId, UnknownValue, Wire, WireError, WireFormat,\n" +
+			"    WireValue, MAX_TX_GROUP_SIZE, MULTISIG_ADDR_PREFIX,\n};\n\n" +
 			"pub use client::*;\npub use models::*;\n"
 	}
 	return files

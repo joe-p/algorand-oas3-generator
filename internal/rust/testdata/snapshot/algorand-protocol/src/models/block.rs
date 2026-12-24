@@ -2,7 +2,10 @@
 
 use super::{BlockHeader, SignedTransactionInBlock};
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
-use crate::runtime::{Wire, WireContext, WireError, WireValue};
+use crate::runtime::{
+    payset_commit_flat, payset_commit_genesis, BlockHash, Sha512_256Digest, Wire, WireContext,
+    WireError, WireValue,
+};
 use alloc::vec::Vec;
 
 /// Block header data and optional payset of transactions.
@@ -35,5 +38,23 @@ impl Wire for Block {
 
     fn is_wire_zero(&self) -> bool {
         self.block_header.is_wire_zero() && self.transactions.is_wire_zero()
+    }
+}
+
+impl Block {
+    /// The block hash, which is the hash of its header.
+    pub fn hash(&self) -> BlockHash {
+        self.block_header.hash()
+    }
+
+    /// The flat payset commitment: the SHA-512/256 of "PF" followed by the canonical payset
+    /// encoding.
+    pub fn payset_commit_flat(&self) -> Sha512_256Digest {
+        payset_commit_flat(&self.transactions)
+    }
+
+    /// The flat payset commitment of a genesis block, which encodes an empty payset differently.
+    pub fn payset_commit_genesis(&self) -> Sha512_256Digest {
+        payset_commit_genesis(&self.transactions)
     }
 }

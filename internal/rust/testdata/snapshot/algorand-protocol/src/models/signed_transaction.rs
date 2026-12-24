@@ -2,7 +2,10 @@
 
 use super::{Signature, Transaction};
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
-use crate::runtime::{Address, Wire, WireContext, WireError, WireValue};
+use crate::runtime::{
+    Address, ProtocolError, TransactionId, Wire, WireContext, WireError, WireValue,
+};
+use alloc::vec::Vec;
 
 /// A signed transaction.
 ///
@@ -47,5 +50,48 @@ impl Wire for SignedTransaction {
         self.signature.as_ref().is_none_or(Signature::is_wire_zero)
             && self.auth_addr.as_ref().is_none_or(Wire::is_wire_zero)
             && self.transaction.is_wire_zero()
+    }
+}
+
+impl SignedTransaction {
+    /// The address whose signature authorizes the transaction.
+    pub fn authorizer(&self) -> Address {
+        self.auth_addr.unwrap_or(self.transaction.header.sender)
+    }
+
+    /// The transaction ID.
+    pub fn id(&self) -> TransactionId {
+        self.transaction.id()
+    }
+
+    /// The bytes a signature covers: "TX" followed by the canonical msgpack encoding.
+    pub fn signing_bytes(&self) -> Vec<u8> {
+        self.transaction.signing_bytes()
+    }
+
+    /// Merges the multisig signatures of two copies of the same transaction.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the transactions or AuthAddr values differ, either lacks a multisig signature,
+    /// the multisig parameters differ, or two signatures conflict.
+    pub fn merge_multisig(&self, other: &Self) -> Result<Self, ProtocolError> {
+        if self.transaction != other.transaction {
+            return Err(ProtocolError::new("multisig transactions differ"));
+        }
+        if self.auth_addr != other.auth_addr {
+            return Err(ProtocolError::new("multisig AuthAddr values differ"));
+        }
+        let merged = match (&self.signature, &other.signature) {
+            (Some(Signature::Msig(a)), Some(Signature::Msig(b))) => Signature::Msig(a.merge(b)?),
+            _ => {
+                return Err(ProtocolError::new(
+                    "both transactions must carry a multisig signature",
+                ))
+            }
+        };
+        let mut out = self.clone();
+        out.signature = Some(merged);
+        Ok(out)
     }
 }

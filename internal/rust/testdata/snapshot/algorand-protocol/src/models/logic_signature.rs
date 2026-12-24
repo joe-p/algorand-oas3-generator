@@ -2,7 +2,10 @@
 
 use super::Delegation;
 use crate::runtime::__private::{WireObject, WireObjectBuilder};
-use crate::runtime::{Bytes, Wire, WireContext, WireError, WireValue};
+use crate::runtime::{
+    logic_signature_address, multisig_program_signing_bytes, program_signing_bytes,
+    salted_key_program_signing_bytes, Address, Bytes, Wire, WireContext, WireError, WireValue,
+};
 use alloc::vec::Vec;
 
 /// LogicSig program and optional delegation signature.
@@ -48,5 +51,32 @@ impl Wire for LogicSignature {
                 .delegation
                 .as_ref()
                 .is_none_or(Delegation::is_wire_zero)
+    }
+}
+
+impl LogicSignature {
+    /// The contract account address: the hash of "Program" followed by the program.
+    pub fn program_address(&self) -> Address {
+        logic_signature_address(&self.logic)
+    }
+
+    /// The bytes signed when this LogicSig is delegated: "Program" followed by the program.
+    pub fn program_signing_bytes(&self) -> Vec<u8> {
+        program_signing_bytes(&self.logic)
+    }
+
+    /// The bytes covered by this LogicSig's delegation signature.
+    ///
+    /// A single or legacy multisig delegation signs the program; an lmsig delegation signs
+    /// "MsigProgram" with the delegating address; a salted-key delegation signs "PQProgram"
+    /// with the delegating address.
+    pub fn delegation_signing_bytes(&self, authorizer: Address) -> Vec<u8> {
+        match &self.delegation {
+            Some(Delegation::Lmsig(_)) => multisig_program_signing_bytes(authorizer, &self.logic),
+            Some(Delegation::SaltedKeySig(_)) => {
+                salted_key_program_signing_bytes(authorizer, &self.logic)
+            }
+            _ => program_signing_bytes(&self.logic),
+        }
     }
 }

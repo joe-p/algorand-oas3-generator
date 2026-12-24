@@ -4,7 +4,7 @@ use algorand_protocol::__private::{WireObject, WireObjectBuilder};
 use algorand_protocol::{Bytes, Wire, WireContext, WireError, WireValue};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct GenesisAllocationState {
+pub struct GenesisAccountData {
     pub micro_algos: u64,
     pub status: u64,
     pub selection_pk: Option<Bytes>,
@@ -15,9 +15,9 @@ pub struct GenesisAllocationState {
     pub vote_last_valid: Option<u64>,
 }
 
-impl Wire for GenesisAllocationState {
+impl Wire for GenesisAccountData {
     fn from_wire(value: &WireValue, ctx: WireContext) -> Result<Self, WireError> {
-        let o = WireObject::new(value, ctx, "GenesisAllocationState")?;
+        let o = WireObject::new(value, ctx, "GenesisAccountData")?;
         Ok(Self {
             micro_algos: o.required("algo")?,
             status: o.required("onl")?,

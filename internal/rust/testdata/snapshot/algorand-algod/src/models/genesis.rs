@@ -2,8 +2,11 @@
 
 use super::GenesisAllocation;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
-use algorand_protocol::{Wire, WireContext, WireError, WireValue};
-use alloc::string::String;
+use algorand_protocol::{
+    prefixed_bytes, HashId, Hashable, Sha512_256Digest, Wire, WireContext, WireError, WireFormat,
+    WireValue,
+};
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -47,5 +50,161 @@ impl Wire for Genesis {
         o.set("rwd", &self.rewards_pool);
         o.set("timestamp", &self.timestamp);
         o.finish()
+    }
+}
+
+impl Hashable for Genesis {
+    const HASH_ID: HashId = HashId::Genesis;
+
+    fn hash_rep(&self) -> Vec<u8> {
+        let mut entries = Vec::new();
+        if !self.id.is_empty() {
+            entries.push((
+                WireValue::String("id".to_string()),
+                WireValue::String(self.id.clone()),
+            ));
+        }
+        if !self.network.is_empty() {
+            entries.push((
+                WireValue::String("network".to_string()),
+                WireValue::String(self.network.clone()),
+            ));
+        }
+        if !self.protocol.is_empty() {
+            entries.push((
+                WireValue::String("proto".to_string()),
+                WireValue::String(self.protocol.clone()),
+            ));
+        }
+        if !self.allocations.is_empty() {
+            let allocations = self
+                .allocations
+                .iter()
+                .map(|allocation| {
+                    let mut state = Vec::new();
+                    if allocation.state.micro_algos != 0 {
+                        state.push((
+                            WireValue::String("algo".to_string()),
+                            WireValue::Uint(allocation.state.micro_algos),
+                        ));
+                    }
+                    if allocation.state.status != 0 {
+                        state.push((
+                            WireValue::String("onl".to_string()),
+                            WireValue::Uint(allocation.state.status),
+                        ));
+                    }
+                    if let Some(bytes) = &allocation.state.selection_pk {
+                        if !bytes.is_empty() {
+                            state.push((
+                                WireValue::String("sel".to_string()),
+                                WireValue::Bytes(bytes.0.clone()),
+                            ));
+                        }
+                    }
+                    if let Some(bytes) = &allocation.state.state_proof_pk {
+                        if !bytes.is_empty() {
+                            state.push((
+                                WireValue::String("stprf".to_string()),
+                                WireValue::Bytes(bytes.0.clone()),
+                            ));
+                        }
+                    }
+                    if let Some(bytes) = &allocation.state.vote_pk {
+                        if !bytes.is_empty() {
+                            state.push((
+                                WireValue::String("vote".to_string()),
+                                WireValue::Bytes(bytes.0.clone()),
+                            ));
+                        }
+                    }
+                    if let Some(value) = allocation.state.vote_first_valid {
+                        if value != 0 {
+                            state.push((
+                                WireValue::String("voteFst".to_string()),
+                                WireValue::Uint(value),
+                            ));
+                        }
+                    }
+                    if let Some(value) = allocation.state.vote_last_valid {
+                        if value != 0 {
+                            state.push((
+                                WireValue::String("voteLst".to_string()),
+                                WireValue::Uint(value),
+                            ));
+                        }
+                    }
+                    if let Some(value) = allocation.state.vote_key_dilution {
+                        if value != 0 {
+                            state.push((
+                                WireValue::String("voteKD".to_string()),
+                                WireValue::Uint(value),
+                            ));
+                        }
+                    }
+                    let mut fields = Vec::new();
+                    fields.push((
+                        WireValue::String("addr".to_string()),
+                        WireValue::String(allocation.address.to_string()),
+                    ));
+                    fields.push((
+                        WireValue::String("comment".to_string()),
+                        WireValue::String(allocation.comment.clone()),
+                    ));
+                    fields.push((
+                        WireValue::String("state".to_string()),
+                        WireValue::Map(state),
+                    ));
+                    WireValue::Map(fields)
+                })
+                .collect();
+            entries.push((
+                WireValue::String("alloc".to_string()),
+                WireValue::Array(allocations),
+            ));
+        }
+        if !self.rewards_pool.is_empty() {
+            entries.push((
+                WireValue::String("rwd".to_string()),
+                WireValue::String(self.rewards_pool.clone()),
+            ));
+        }
+        if !self.fee_sink.is_empty() {
+            entries.push((
+                WireValue::String("fees".to_string()),
+                WireValue::String(self.fee_sink.clone()),
+            ));
+        }
+        if self.timestamp != 0 {
+            entries.push((
+                WireValue::String("timestamp".to_string()),
+                WireValue::integer(self.timestamp),
+            ));
+        }
+        if let Some(comment) = &self.comment {
+            if !comment.is_empty() {
+                entries.push((
+                    WireValue::String("comment".to_string()),
+                    WireValue::String(comment.clone()),
+                ));
+            }
+        }
+        if self.devmode == Some(true) {
+            entries.push((
+                WireValue::String("devmode".to_string()),
+                WireValue::Bool(true),
+            ));
+        }
+        prefixed_bytes(
+            HashId::Genesis,
+            &WireValue::Map(entries).encode(WireFormat::Msgpack),
+        )
+    }
+}
+
+impl Genesis {
+    /// The genesis hash: the SHA-512/256 of "GE" followed by the canonical genesis encoding.
+    pub fn hash(&self) -> Sha512_256Digest {
+        <Self as Hashable>::hash_obj(self)
     }
 }

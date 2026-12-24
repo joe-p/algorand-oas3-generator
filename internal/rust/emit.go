@@ -169,9 +169,10 @@ func derives(base string, eq bool) string {
 
 // modelFile returns the source of the module file of a top-level declaration. models are the
 // names that the models module has, its own declarations and the protocol models it re-exports,
-// runtime are the runtime's public and private items, which the file imports the rest from, and eq
-// tells which declarations derive Eq and Hash.
-func modelFile(d decl, models map[string]bool, runtime []importSource, eq map[string]bool) string {
+// runtime are the runtime's public and private items, which the file imports the rest from, eq
+// tells which declarations derive Eq and Hash, and extra is protocol methods appended to the file,
+// if any.
+func modelFile(d decl, models map[string]bool, runtime []importSource, eq map[string]bool, extra string) string {
 	var body strings.Builder
 	switch d := d.(type) {
 	case *structDecl:
@@ -185,6 +186,7 @@ func modelFile(d decl, models map[string]bool, runtime []importSource, eq map[st
 	case *taggedDecl:
 		writeTagged(&body, d, eq[d.name])
 	}
+	body.WriteString(extra)
 
 	var b strings.Builder
 	b.WriteString(header)

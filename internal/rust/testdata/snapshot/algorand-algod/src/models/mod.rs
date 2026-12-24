@@ -8,6 +8,8 @@ mod account_applications_information_response;
 mod account_asset_holding;
 mod account_asset_response;
 mod account_assets_information_response;
+mod account_base_data;
+mod account_data;
 mod account_deltas;
 mod account_information_exclude;
 mod account_participation;
@@ -52,8 +54,8 @@ mod disassemble_response;
 mod eval_delta;
 mod eval_delta_key_value;
 mod genesis;
+mod genesis_account_data;
 mod genesis_allocation;
-mod genesis_allocation_state;
 mod get_block_time_stamp_offset_response;
 mod get_sync_round_response;
 mod included_transactions;
@@ -86,6 +88,7 @@ mod simulation_transaction_exec_trace;
 mod source_map;
 mod state_proof;
 mod state_proof_message;
+mod state_schemas;
 mod supply_response;
 mod teal_key_value;
 mod teal_value;
@@ -93,6 +96,7 @@ mod transaction_group_ledger_state_deltas_for_round_response;
 mod transaction_parameters_response;
 mod transaction_proof;
 mod version;
+mod voting_data;
 
 pub use account::Account;
 pub use account_application_resource::AccountApplicationResource;
@@ -102,6 +106,8 @@ pub use account_applications_information_response::AccountApplicationsInformatio
 pub use account_asset_holding::AccountAssetHolding;
 pub use account_asset_response::AccountAssetResponse;
 pub use account_assets_information_response::AccountAssetsInformationResponse;
+pub use account_base_data::AccountBaseData;
+pub use account_data::AccountData;
 pub use account_deltas::AccountDeltas;
 pub use account_information_exclude::AccountInformationExclude;
 pub use account_participation::AccountParticipation;
@@ -146,8 +152,8 @@ pub use disassemble_response::DisassembleResponse;
 pub use eval_delta::EvalDelta;
 pub use eval_delta_key_value::EvalDeltaKeyValue;
 pub use genesis::Genesis;
+pub use genesis_account_data::GenesisAccountData;
 pub use genesis_allocation::GenesisAllocation;
-pub use genesis_allocation_state::GenesisAllocationState;
 pub use get_block_time_stamp_offset_response::GetBlockTimeStampOffsetResponse;
 pub use get_sync_round_response::GetSyncRoundResponse;
 pub use included_transactions::IncludedTransactions;
@@ -180,6 +186,7 @@ pub use simulation_transaction_exec_trace::SimulationTransactionExecTrace;
 pub use source_map::SourceMap;
 pub use state_proof::StateProof;
 pub use state_proof_message::StateProofMessage;
+pub use state_schemas::StateSchemas;
 pub use supply_response::SupplyResponse;
 pub use teal_key_value::TealKeyValue;
 pub use teal_value::TealValue;
@@ -187,6 +194,7 @@ pub use transaction_group_ledger_state_deltas_for_round_response::TransactionGro
 pub use transaction_parameters_response::TransactionParametersResponse;
 pub use transaction_proof::TransactionProof;
 pub use version::Version;
+pub use voting_data::VotingData;
 
 // The protocol models that these models use.
 pub use algorand_protocol::{
@@ -195,11 +203,12 @@ pub use algorand_protocol::{
     EquivocationVoteAuthenticator, Falcon1024Verifier, HashFactory, HeartbeatProof,
     HeartbeatTxnFields, HoldingRef, KeyregTxnFields, LocalsRef, LogicSigDelegationType,
     LogicSignature, MerkleArrayProof, MerkleSignature, MerkleSignatureVerifier, MultisigSignature,
-    MultisigSubsig, OnCompletion, OneTimeSignature, PaymentTxnFields, ProposalValue,
-    RawAssetParams, RawStateProof, RawStateProofMessage, RawStateSchema, Resource, ResourceRef,
-    ResourceRefType, SaltedKeySignature, SigSlotCommit, SigType, Signature, SignedTransaction,
-    SignedTransactionInBlock, SignedTransactionWithApplyData, StateProofParticipant,
-    StateProofReveal, StateProofTrackingData, StateProofTxnFields, Transaction, TransactionFields,
-    TransactionHeader, TransactionType, TxnEvalDelta, UnauthenticatedCredential, ValueDelta,
+    MultisigSubsig, OnCompletion, OneTimeSignature, ParticipationUpdates, PaymentTxnFields,
+    ProposalValue, RawAssetParams, RawStateProof, RawStateProofMessage, RawStateSchema, Resource,
+    ResourceRef, ResourceRefType, RewardsState, SaltedKeySignature, SigSlotCommit, SigType,
+    Signature, SignedTransaction, SignedTransactionInBlock, SignedTransactionWithApplyData,
+    StateProofParticipant, StateProofReveal, StateProofTrackingData, StateProofTxnFields,
+    Transaction, TransactionFields, TransactionHeader, TransactionType, TxnCommitments,
+    TxnEvalDelta, UnauthenticatedCredential, UpgradeState, UpgradeVote, ValueDelta,
     VoteAuthenticator,
 };

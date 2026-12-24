@@ -240,14 +240,16 @@ mod canonical_models {
             }),
         };
         let in_block = SignedTransactionInBlock {
-            signed_transaction: SignedTransaction {
-                signature: Some(Signature::Sig(Bytes(vec![9; 64]))),
-                transaction: txn,
-                ..Default::default()
-            },
-            apply_data: ApplyData {
-                sender_rewards: 3,
-                ..Default::default()
+            signed_transaction_with_apply_data: SignedTransactionWithApplyData {
+                signed_transaction: SignedTransaction {
+                    signature: Some(Signature::Sig(Bytes(vec![9; 64]))),
+                    transaction: txn,
+                    ..Default::default()
+                },
+                apply_data: ApplyData {
+                    sender_rewards: 3,
+                    ..Default::default()
+                },
             },
             has_genesis_id: true,
             ..Default::default()
@@ -841,9 +843,10 @@ mod canonical_vectors {
         )
         .unwrap();
         let mut grouped = [payment(), app_call()];
-        for txn in &mut grouped {
-            txn.header.group = Some(group);
-        }
+        assert_eq!(Transaction::group_id(&grouped).unwrap(), group);
+        assert_eq!(Transaction::assign_group(&mut grouped).unwrap(), group);
+        assert_eq!(Transaction::check_group(&grouped).unwrap(), group);
+        assert_eq!(grouped[0].header.group, Some(group));
         let ids: Vec<_> = grouped.iter().map(transaction_id).collect();
         assert_eq!(
             ids,
@@ -852,6 +855,11 @@ mod canonical_vectors {
                 "32MORVWLMYAMJCU2VSHKFY3JUCABHCFQJVBHLQXVMA4XUGQGCJBA"
             ]
         );
+        assert_eq!(
+            grouped[0].signing_bytes(),
+            [b"TX".as_slice(), &grouped[0].encode(WireFormat::Msgpack)].concat()
+        );
+        assert_eq!(grouped[0].id().to_string(), ids[0]);
     }
 
     /// A block whose header sets most fields, holding the grouped payment and application call.
@@ -890,6 +898,29 @@ mod canonical_vectors {
             "blk-FM5OYOMOPIKNBL4K7H2RQDARIQ3WRWEIA3O6UUZZROQF2MWG3H4Q"
         );
         assert_eq!(block.block_header.genesis_hash, digest(7));
+        assert_eq!(block.hash(), BlockHash(header_hash.0));
+        assert_eq!(block.block_header.hash(), BlockHash(header_hash.0));
+        assert_eq!(
+            hex(&block.block_header.hash_512()),
+            "30711b74e39658741495e71fb0a5f7445fc4f7bfd98e900b59e0c522e3ba9c94c15fa699bd95d38ce80e96390ec7263d458b2d0dddf27f7463875d44cae146b1"
+        );
+        assert_eq!(
+            block.transactions[0].hash().to_string(),
+            "XBF6ZZXL2SYK4ELN5ZNZRORMBEUSXRFSCBY6UG2IYLJKJIYSGQXQ"
+        );
+        assert_eq!(
+            block.payset_commit_flat().to_string(),
+            "J34DQM3YAKSP74AOTX6UR7NBTSDM7XG5OQLHRSWSCGCV42U3OHXQ"
+        );
+        let (signed, apply_data) = block
+            .block_header
+            .decode_signed_transaction(&block.transactions[0])
+            .unwrap();
+        let encoded = block
+            .block_header
+            .encode_signed_transaction(&signed, &apply_data)
+            .unwrap();
+        assert_eq!(encoded, block.transactions[0]);
     }
 }
 
@@ -1114,5 +1145,320 @@ mod clients {
             request.url("http://localhost:4001/"),
             "http://localhost:4001/v2/applications/1/box/a%2Fb%20c?name=b64%3AA%2B%2F%3D&x%20y=1"
         );
+    }
+}
+
+mod protocol {
+    use super::*;
+
+    fn hex_decode(s: &str) -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn hash_ids_and_signing_preimages() {
+        assert_eq!(HashId::Transaction.as_str(), "TX");
+        assert_eq!(HashId::SignedTxnInBlock.as_str(), "STIB");
+        assert_eq!(HashId::PostQuantumDelegatedProgram.as_str(), "PQProgram");
+        assert_eq!(HashId::ProgramData.as_str(), "ProgData");
+        assert_eq!(HashId::ALL.len(), 48);
+        assert_eq!(
+            message_signing_bytes(b"hello"),
+            [b"MX".as_slice(), b"hello"].concat()
+        );
+        assert_eq!(
+            program_signing_bytes(&[1, 2]),
+            [b"Program".as_slice(), &[1, 2]].concat()
+        );
+        assert_eq!(
+            multisig_program_signing_bytes(address(1), &[3]),
+            [b"MsigProgram".as_slice(), &[1; 32], &[3]].concat()
+        );
+        assert_eq!(
+            salted_key_program_signing_bytes(address(2), &[4]),
+            [b"PQProgram".as_slice(), &[2; 32], &[4]].concat()
+        );
+        assert_eq!(
+            teal_sign_data(&[5], address(3)),
+            [b"ProgData".as_slice(), &[3; 32], &[5]].concat()
+        );
+        assert_eq!(
+            logic_signature_address(&[0x02, 0x81, 0x01]).to_string(),
+            "SD6A2TRYEWVFHIQH6LV4QIVUBQGCUWGBD4ZT3NZ6QFQAHTJ4YONDPBJSZA"
+        );
+    }
+
+    #[test]
+    fn derived_addresses() {
+        assert_eq!(
+            app_address(1).to_string(),
+            "WCS6TVPJRBSARHLN2326LRU5BYVJZUKI2VJ53CAWKYYHDE455ZGKANWMGM"
+        );
+        assert_eq!(
+            app_address(1234).to_string(),
+            "IUHCGQZG5KF2T5BMWXZFCH64T6ZAEU5NHTEWRHMG2644WK55PZ7Z34FAKM"
+        );
+        assert_eq!(
+            state_proof_sender().to_string(),
+            "XM6FEYVJ2XDU2IBH4OT6VZGW75YM63CM4TC6AV6BD3JZXFJUIICYTVB5EU"
+        );
+        assert_eq!(
+            multisig_address(1, 1, &[[1u8; 32], [2u8; 32]])
+                .unwrap()
+                .to_string(),
+            "CLZXBRSY2KVHSQ4TRXRQBEZWPTTWLJ2LQIQZHDY27YIHBXQOON6CC4O7F4"
+        );
+        assert_eq!(
+            multisig_address(1, 2, &[[10u8; 32], [11u8; 32], [12u8; 32]])
+                .unwrap()
+                .to_string(),
+            "GYQBV3HQDFT7AMHJZR6Y7ZNU2KXPPZY3XS7V4HSRF3L5MC6JWZPX4PE26Y"
+        );
+        assert!(multisig_address(2, 1, &[[1u8; 32]]).is_err());
+        assert!(multisig_address(1, 2, &[[1u8; 32]]).is_err());
+        assert!(multisig_address(1, 40, &[[1u8; 32]]).is_err());
+    }
+
+    #[test]
+    fn edwards25519_point_predicate() {
+        for (encoded, valid) in [
+            (
+                "5866666666666666666666666666666666666666666666666666666666666666",
+                true,
+            ),
+            (
+                "0100000000000000000000000000000000000000000000000000000000000000",
+                true,
+            ),
+            (
+                "0100000000000000000000000000000000000000000000000000000000000080",
+                true,
+            ),
+            (
+                "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+                true,
+            ),
+            (
+                "efffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+                false,
+            ),
+        ] {
+            assert_eq!(
+                is_edwards25519_point(&hex_decode(encoded)),
+                valid,
+                "{encoded}"
+            );
+        }
+        assert!(!is_edwards25519_point(&[]));
+        assert!(!is_edwards25519_point(&[0u8; 31]));
+    }
+
+    #[test]
+    fn salted_addresses_and_canonical_salt() {
+        let program = [0x02, 0x81, 0x01];
+        assert_eq!(
+            salted_address(SigScheme::LOGIC_SIG, 1, &program).to_string(),
+            "7YFBCWMMRGDBDM6VRV7YSK4TNOJK46BJHT26DKBOQALMSW6LC4PT2JVDRQ"
+        );
+        assert_eq!(
+            salted_address(SigScheme::LOGIC_SIG, 0, &[0x02, 0x81, 0x00]).to_string(),
+            "ZTVEN2GVT6W3DYVZT5KO4PSY7AXRSFGUIKLH4YD4KGZTFYKBP2RWDRXDIQ"
+        );
+        let (salt, addr) = canonical_address_salt(SigScheme::LOGIC_SIG, &program).unwrap();
+        assert_eq!(salt, 1);
+        assert_eq!(
+            addr.to_string(),
+            "7YFBCWMMRGDBDM6VRV7YSK4TNOJK46BJHT26DKBOQALMSW6LC4PT2JVDRQ"
+        );
+        assert!(addr.is_off_ed25519_curve());
+        assert!(!salted_address(SigScheme::LOGIC_SIG, 0, &program).is_off_ed25519_curve());
+        assert_eq!(SigScheme::FALCON_1024.public_key_size(), Some(1793));
+        assert_eq!(SigScheme::FALCON_1024.max_signature_size(), Some(1423));
+        assert_eq!(SigScheme::FALCON_512.public_key_size(), Some(897));
+        assert_eq!(SigScheme::FALCON_512.max_signature_size(), Some(713));
+    }
+
+    #[test]
+    fn transaction_inner_id() {
+        let parent = Sha512_256Digest(std::array::from_fn(|i| i as u8));
+        assert_eq!(
+            Transaction::default().inner_id(parent, 3).to_string(),
+            "CANC6TKQ43O2HY57BUCUMHKAN75Y5CEM65ELB5ZXU225KTX6DMPA"
+        );
+        assert_eq!(
+            Transaction::default().id().to_string(),
+            "JIR76ZOIIUNN3VXM5QFNR7X2LOGYBBM3JQHGCNP5NC72KLEJSMPA"
+        );
+        assert_eq!(
+            Transaction::default().id_without_group().to_string(),
+            Transaction::default().id().to_string()
+        );
+    }
+
+    #[test]
+    fn empty_payset_commitments() {
+        assert_eq!(
+            payset_commit_flat::<SignedTransactionInBlock>(&[]).to_string(),
+            "WRS2VL2OQ5LPWBYLNBCZV3MEQ4DACSRDES6IUKHGOWYQERJRWC5A"
+        );
+        assert_eq!(
+            payset_commit_genesis::<SignedTransactionInBlock>(&[]).to_string(),
+            "E54GFMNS2LISPG5VUGOQ3B2RR7TRKAHRE24LUM3HOW6TJGQ6PNZQ"
+        );
+    }
+
+    #[test]
+    fn genesis_hash() {
+        let mut a1 = [0u8; 32];
+        let mut a2 = [0u8; 32];
+        a1[0] = 1;
+        a2[0] = 2;
+        let genesis = Genesis {
+            id: "v1.0".into(),
+            network: "testnet".into(),
+            protocol: "vX".into(),
+            rewards_pool: Address(a2).to_string(),
+            fee_sink: Address(a1).to_string(),
+            timestamp: 123,
+            allocations: vec![GenesisAllocation {
+                address: Address(a1),
+                comment: "c".into(),
+                state: GenesisAccountData {
+                    status: 2,
+                    micro_algos: 5,
+                    ..Default::default()
+                },
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            genesis.hash().to_string(),
+            "4NOADS5JIXWQYAMMB3RF2QBPOMKFWZXFXDLJZEYBVVOE2JX2JO4Q"
+        );
+        assert_eq!(
+            Genesis::default().hash().to_string(),
+            "6MPPY6S5D3SO6ZZTPHNHLFNWTLB64FXYZST5D6CLZ35FECKYGYWA"
+        );
+        let empty_fields = Genesis {
+            comment: Some(String::new()),
+            devmode: Some(false),
+            ..Default::default()
+        };
+        assert_eq!(empty_fields.hash(), Genesis::default().hash());
+    }
+
+    #[test]
+    fn multisig_and_salted_key_methods() {
+        let msig = MultisigSignature {
+            version: 1,
+            threshold: 1,
+            subsignatures: vec![
+                MultisigSubsig {
+                    public_key: Bytes(vec![1; 32]),
+                    signature: Bytes(vec![9; 64]),
+                },
+                MultisigSubsig {
+                    public_key: Bytes(vec![2; 32]),
+                    signature: Bytes::default(),
+                },
+            ],
+        };
+        assert_eq!(
+            msig.address().unwrap().to_string(),
+            "CLZXBRSY2KVHSQ4TRXRQBEZWPTTWLJ2LQIQZHDY27YIHBXQOON6CC4O7F4"
+        );
+        assert_eq!(msig.signature_count(), 1);
+        let mut other = msig.clone();
+        other.subsignatures[0].signature = Bytes::default();
+        other.subsignatures[1].signature = Bytes(vec![8; 64]);
+        let merged = msig.merge(&other).unwrap();
+        assert_eq!(merged.signature_count(), 2);
+        assert_eq!(merged.subsignatures[0].signature, Bytes(vec![9; 64]));
+        assert_eq!(merged.subsignatures[1].signature, Bytes(vec![8; 64]));
+
+        let program = Bytes(vec![0x02, 0x81, 0x01]);
+        let lsig = LogicSignature {
+            logic: program.clone(),
+            ..Default::default()
+        };
+        assert_eq!(
+            lsig.program_address().to_string(),
+            "SD6A2TRYEWVFHIQH6LV4QIVUBQGCUWGBD4ZT3NZ6QFQAHTJ4YONDPBJSZA"
+        );
+        assert_eq!(
+            lsig.program_signing_bytes(),
+            program_signing_bytes(&program)
+        );
+
+        let salted = SaltedKeySignature {
+            scheme: Bytes(SigScheme::LOGIC_SIG.as_bytes().to_vec()),
+            salt: 1,
+            public_key: program,
+            signature: Bytes::default(),
+        };
+        assert_eq!(
+            salted.address().unwrap().to_string(),
+            "7YFBCWMMRGDBDM6VRV7YSK4TNOJK46BJHT26DKBOQALMSW6LC4PT2JVDRQ"
+        );
+        assert!(salted.is_logic_sig());
+    }
+
+    #[test]
+    fn signed_transaction_authorizer_and_multisig_merge() {
+        let txn = Transaction {
+            header: TransactionHeader {
+                sender: address(1),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let unsigned = SignedTransaction {
+            transaction: txn.clone(),
+            ..Default::default()
+        };
+        assert_eq!(unsigned.authorizer(), address(1));
+        let rekeyed = SignedTransaction {
+            auth_addr: Some(address(9)),
+            ..unsigned.clone()
+        };
+        assert_eq!(rekeyed.authorizer(), address(9));
+        assert_eq!(unsigned.id(), txn.id());
+        assert_eq!(unsigned.signing_bytes(), txn.signing_bytes());
+
+        let msig_a = MultisigSignature {
+            version: 1,
+            threshold: 1,
+            subsignatures: vec![
+                MultisigSubsig {
+                    public_key: Bytes(vec![1; 32]),
+                    signature: Bytes(vec![9; 64]),
+                },
+                MultisigSubsig {
+                    public_key: Bytes(vec![2; 32]),
+                    signature: Bytes::default(),
+                },
+            ],
+        };
+        let mut msig_b = msig_a.clone();
+        msig_b.subsignatures[0].signature = Bytes::default();
+        msig_b.subsignatures[1].signature = Bytes(vec![8; 64]);
+        let a = SignedTransaction {
+            signature: Some(Signature::Msig(msig_a)),
+            transaction: txn.clone(),
+            auth_addr: None,
+        };
+        let b = SignedTransaction {
+            signature: Some(Signature::Msig(msig_b)),
+            transaction: txn,
+            auth_addr: None,
+        };
+        let merged = a.merge_multisig(&b).unwrap();
+        let Some(Signature::Msig(msig)) = merged.signature else {
+            panic!("not multisig");
+        };
+        assert_eq!(msig.signature_count(), 2);
     }
 }
