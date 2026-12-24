@@ -189,6 +189,9 @@ func normalize(doc *Obj, compat Compat) error {
 				body.Set("in", "body")
 				name := rb.Str("x-body-name")
 				if name == "" {
+					name = op.Str("x-codegen-request-body-name")
+				}
+				if name == "" {
 					name = rb.Str("x-codegen-request-body-name")
 				}
 				if name == "" {

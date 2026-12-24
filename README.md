@@ -63,7 +63,8 @@ OpenAPI 3 constructs are normalized before parsing (see `normalize` in
 - A reference to a schema with `x-algorand-format` (for example
   `SignedTransaction` or `BlockHeader`) is treated as that hint, which maps to
   an SDK `types` package type.
-- A `requestBody` becomes a body parameter named by `x-body-name`.
+- A `requestBody` becomes a body parameter named by `x-body-name` or
+  `x-codegen-request-body-name`.
 - For algod, a few settings in `AlgodCompat` reproduce the types of the legacy
   `algod.oas2.json` (they mirror `algodOAS2Options` in go-algorand's
   `daemon/algod/api/specgen/oas2.go`): `LedgerStateDelta` stays a named opaque schema; integer
