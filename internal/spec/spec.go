@@ -222,6 +222,9 @@ func normalize(doc *Obj, compat Compat) error {
 	if err := dropIntegerFormats(doc, compat); err != nil {
 		return err
 	}
+	if err := addByteFormats(doc, compat); err != nil {
+		return err
+	}
 	return addDigestHints(doc, compat)
 }
 
@@ -250,6 +253,23 @@ func shareParameters(doc *Obj, compat Compat) error {
 		if !found {
 			return fmt.Errorf("shared parameter %q is not an inline parameter of the operation", entry)
 		}
+	}
+	return nil
+}
+
+// addByteFormats sets format: byte on the schemas in Compat.addedByteFormats, which are strings
+// that the API encodes as base64 bytes.
+func addByteFormats(doc *Obj, compat Compat) error {
+	for _, ptr := range compat.addedByteFormats {
+		o, ok := resolvePointer(doc, ptr).(*Obj)
+		if !ok {
+			// The schema can be absent from a partial spec, such as one written for a test.
+			continue
+		}
+		if o.Str("type") != "string" || o.Has("format") || o.Has("x-algorand-format") {
+			return fmt.Errorf("added byte format %q is not a string schema without a format", ptr)
+		}
+		o.Set("format", "byte")
 	}
 	return nil
 }

@@ -962,6 +962,30 @@ fn on_completion() {
 }
 
 #[test]
+fn rest_model_base64_fields_decode_to_bytes() {
+    let response = CompileResponse {
+        hash: String::new(),
+        result: Bytes(vec![1, 2, 3]),
+        sourcemap: None,
+    };
+    let json = br#"{"hash":"","result":"AQID"}"#;
+    assert_eq!(
+        CompileResponse::decode(json, WireFormat::Json).unwrap(),
+        response
+    );
+    assert_eq!(
+        CompileResponse::decode(&response.encode(WireFormat::Json), WireFormat::Json).unwrap(),
+        response
+    );
+
+    let state =
+        TealValue::decode(br#"{"bytes":"AQID","type":1,"uint":0}"#, WireFormat::Json).unwrap();
+    assert_eq!(state.bytes, Bytes(vec![1, 2, 3]));
+    let delta = EvalDelta::decode(br#"{"action":1,"bytes":"BAUG"}"#, WireFormat::Json).unwrap();
+    assert_eq!(delta.bytes, Some(Bytes(vec![4, 5, 6])));
+}
+
+#[test]
 fn rest_model_required_and_optional_fields() {
     let json = r#"{"address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ", "amount": 18446744073709551615,
         "amount-without-pending-rewards": 1, "min-balance": 100000, "pending-rewards": 0, "rewards": 0,
@@ -1087,6 +1111,16 @@ mod clients {
             transport.last().path,
             format!("/v2/transactions/pending/{}", id)
         );
+    }
+
+    #[test]
+    fn compile_response_is_decoded() {
+        let transport = StubTransport::new(200, br#"{"hash":"abc","result":"AQID"}"#.to_vec());
+        let client = AlgodClient::with_transport(transport.clone());
+        let response =
+            block_on(client.teal_compile(b"#pragma version 8", Default::default())).unwrap();
+        assert_eq!(response.result, Bytes(vec![1, 2, 3]));
+        assert_eq!(transport.last().path, "/v2/teal/compile");
     }
 
     #[test]

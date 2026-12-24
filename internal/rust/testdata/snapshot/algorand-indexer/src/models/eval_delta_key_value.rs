@@ -2,13 +2,12 @@
 
 use super::EvalDelta;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
-use algorand_protocol::{Wire, WireContext, WireError, WireValue};
-use alloc::string::String;
+use algorand_protocol::{Bytes, Wire, WireContext, WireError, WireValue};
 
 /// Key-value pairs for StateDelta.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct EvalDeltaKeyValue {
-    pub key: String,
+    pub key: Bytes,
     /// Represents a TEAL value delta.
     pub value: EvalDelta,
 }

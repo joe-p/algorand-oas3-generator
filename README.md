@@ -316,7 +316,11 @@ generators ignore the `Digest` and `OnCompletion` hints and the
 `Transaction` is inside a schema they treat as opaque. The indexer spec has no
 `Digest` hints, so `IndexerNoLegacy` adds them to its `txid` parameters
 (`addedDigestHints`). Its `group-id` parameter stays bytes, since indexer takes
-it as base64.
+it as base64. The indexer spec also leaves the base64-encoded application state
+keys and values as plain strings, so `IndexerNoLegacy` adds `format: byte` to
+them (`addedByteFormats`); Rust's generated models then use `Bytes` fields that
+decode them automatically. Algod's spec marks its corresponding fields and
+`CompileResponse.result` as `format: byte`.
 
 Models are generated only for schemas reachable from operations that are not
 tagged `private` or `experimental`. Schemas used only inside an

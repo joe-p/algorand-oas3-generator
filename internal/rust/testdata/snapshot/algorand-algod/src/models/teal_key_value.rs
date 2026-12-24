@@ -2,13 +2,12 @@
 
 use super::TealValue;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
-use algorand_protocol::{Wire, WireContext, WireError, WireValue};
-use alloc::string::String;
+use algorand_protocol::{Bytes, Wire, WireContext, WireError, WireValue};
 
 /// Represents a key-value pair in an application store.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TealKeyValue {
-    pub key: String,
+    pub key: Bytes,
     /// Represents a TEAL value.
     pub value: TealValue,
 }

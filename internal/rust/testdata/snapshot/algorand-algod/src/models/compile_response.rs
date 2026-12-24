@@ -2,7 +2,7 @@
 
 use super::SourceMap;
 use algorand_protocol::__private::{WireObject, WireObjectBuilder};
-use algorand_protocol::{Wire, WireContext, WireError, WireValue};
+use algorand_protocol::{Bytes, Wire, WireContext, WireError, WireValue};
 use alloc::string::String;
 
 /// Teal compile Result
@@ -11,7 +11,7 @@ pub struct CompileResponse {
     /// base32 SHA512_256 of program bytes (Address style)
     pub hash: String,
     /// base64 encoded program bytes
-    pub result: String,
+    pub result: Bytes,
     /// Source map for a compiled TEAL program following Source Map Revision 3.
     pub sourcemap: Option<SourceMap>,
 }

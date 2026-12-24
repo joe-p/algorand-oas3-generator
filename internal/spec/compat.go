@@ -50,6 +50,9 @@ type Compat struct {
 	// addedDigestHints lists operation parameters, as "method path name", that take a transaction
 	// ID but whose spec has no x-algorand-format Digest hint for it.
 	addedDigestHints []string
+	// addedByteFormats lists JSON pointers, into the normalized OpenAPI 3 document, of strings
+	// that the API encodes as base64 bytes but whose spec has no format: byte.
+	addedByteFormats []string
 	// keepEncodedSchemas keeps component schemas with x-algorand-format, such as Block and
 	// SignedTransaction, as ordinary schemas with their properties instead of inlining their
 	// references as opaque hints. Only LoadDocument honors it; Load's parser maps the hints to
@@ -129,6 +132,14 @@ var IndexerNoLegacy = Compat{
 	// The indexer spec has no Digest hints. Its group-id parameter is base64 rather than the
 	// base32 form of a Digest parameter, so it stays a string.
 	addedDigestHints: []string{"get /v2/transactions txid", "get /v2/transactions/{txid} txid"},
+	// Indexer also base64-encodes application state keys and values, which its spec leaves as
+	// plain strings.
+	addedByteFormats: []string{
+		"#/components/schemas/EvalDelta/properties/bytes",
+		"#/components/schemas/EvalDeltaKeyValue/properties/key",
+		"#/components/schemas/TealKeyValue/properties/key",
+		"#/components/schemas/TealValue/properties/bytes",
+	},
 }
 
 // Contains reports whether list contains s.

@@ -245,6 +245,39 @@ func loadWithProperty(t *testing.T, prop string) error {
 	return err
 }
 
+// TestAddedByteFormats checks that addedByteFormats marks base64-encoded string properties as
+// byte and rejects pointers that do not name a plain string schema.
+func TestAddedByteFormats(t *testing.T) {
+	doc := loadTestSpec(t, `{"openapi": "3.1.0", "components": {"schemas": {
+		"Value": {"type": "object", "properties": {"data": {"type": "string"}}},
+		"Formatted": {"type": "object", "properties": {"data": {"type": "string", "format": "byte"}}},
+		"Number": {"type": "object", "properties": {"data": {"type": "integer"}}}}}}`,
+		Compat{addedByteFormats: []string{"#/components/schemas/Value/properties/data"}})
+	if got := doc.Obj("components").Obj("schemas").Obj("Value").Obj("properties").Obj("data").Str("format"); got != "byte" {
+		t.Errorf("format = %q, want byte", got)
+	}
+
+	// A pointer into a partial spec that does not have the schema is ignored.
+	if doc := loadTestSpec(t, `{"openapi": "3.1.0"}`, Compat{addedByteFormats: []string{"#/components/schemas/Missing/properties/data"}}); doc == nil {
+		t.Fatal("missing schema pointer failed")
+	}
+
+	for _, ptr := range []string{
+		"#/components/schemas/Formatted/properties/data",
+		"#/components/schemas/Number/properties/data",
+	} {
+		path := filepath.Join(t.TempDir(), "spec.json")
+		if err := os.WriteFile(path, []byte(`{"openapi": "3.1.0", "components": {"schemas": {
+			"Formatted": {"type": "object", "properties": {"data": {"type": "string", "format": "byte"}}},
+			"Number": {"type": "object", "properties": {"data": {"type": "integer"}}}}}}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadDocument(path, Compat{addedByteFormats: []string{ptr}}); err == nil {
+			t.Errorf("LoadDocument accepted added byte format %q", ptr)
+		}
+	}
+}
+
 func TestUnsupportedSchemas(t *testing.T) {
 	unsupported := map[string]string{
 		"oneOf":                      `{"oneOf": [{"$ref": "#/components/schemas/A"}, {"$ref": "#/components/schemas/B"}]}`,
