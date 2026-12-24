@@ -30,7 +30,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/joe-p/algorand-oas3-generator/internal/spec"
+	"github.com/joe-p/algorand-oas3-generator/internal/model"
 )
 
 // The generated workspace's crates and their library names. ProtocolCrate holds the protocol
@@ -124,38 +124,13 @@ func Generate(sdkDir, algodSpec, indexerSpec string) error {
 }
 
 // buildAPIs parses the algod and indexer specs.
-func buildAPIs(algodSpec, indexerSpec string) ([]*api, error) {
-	var apis []*api
-	for _, in := range []struct {
-		path   string
-		compat spec.Compat
-	}{{algodSpec, spec.AlgodNoLegacy}, {indexerSpec, spec.IndexerNoLegacy}} {
-		doc, err := spec.LoadDocument(in.path, in.compat)
-		if err != nil {
-			return nil, err
-		}
-		a, err := buildAPI(doc, in.compat)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", in.path, err)
-		}
-		apis = append(apis, a)
-	}
-	return apis, nil
-}
-
-// generateSpecs parses the algod and indexer specs and returns the generated files, keyed by
-// their paths relative to the workspace.
-func generateSpecs(algodSpec, indexerSpec string) (map[string]string, error) {
-	apis, err := buildAPIs(algodSpec, indexerSpec)
-	if err != nil {
-		return nil, err
-	}
-	return generateFiles(apis)
+func buildAPIs(algodSpec, indexerSpec string) ([]*model.API, error) {
+	return model.BuildAPIs(algodSpec, indexerSpec, rustConfig())
 }
 
 // generateFiles returns the files that Generate replaces, by slash-separated path relative to the
 // workspace. The runtime directory holds each crate's runtime files under the crate's name.
-func generateFiles(apis []*api) (map[string]string, error) {
+func generateFiles(apis []*model.API) (map[string]string, error) {
 	files := map[string]string{}
 	for _, crate := range []string{ProtocolCrate, HTTPCrate} {
 		entries, err := runtimeFS.ReadDir("runtime/" + crate)
@@ -170,9 +145,9 @@ func generateFiles(apis []*api) (map[string]string, error) {
 			files[crate+"/src/runtime/"+e.Name()] = string(data)
 		}
 	}
-	protocol := map[string]decl{}
+	protocol := map[string]model.Decl{}
 	for _, a := range apis {
-		for n, d := range a.protocol {
+		for n, d := range a.Protocol {
 			if _, ok := protocol[n]; ok {
 				return nil, fmt.Errorf("two APIs declare %s::%s", ProtocolLib, n)
 			}
@@ -187,35 +162,31 @@ func generateFiles(apis []*api) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The protocol crate's models import the runtime from its own runtime module, and the API
-	// crates' from the protocol crate's root, which re-exports it.
 	protocolSources := func(path string) []importSource {
 		return []importSource{{path, protocolPublic}, {path + "::__private", protocolPrivate}}
 	}
 	protocolEq := eqTypes(protocol)
 	for n, d := range protocol {
 		files[ProtocolCrate+"/src/models/"+bareIdent(ident(snake(n)))+".rs"] =
-			modelFile(d, declNames(protocol), protocolSources("crate::runtime"), protocolEq, protocolImpls[d.declName()])
+			modelFile(d, declNames(protocol), protocolSources("crate::runtime"), protocolEq, protocolImpls[d.DeclName()])
 	}
 	for _, a := range apis {
-		// An API's models refer to its own declarations and to the protocol models.
-		all := map[string]decl{}
+		all := map[string]model.Decl{}
 		for n, d := range protocol {
 			all[n] = d
 		}
-		for n, d := range a.decls {
+		for n, d := range a.Decls {
 			all[n] = d
 		}
 		eq := eqTypes(all)
-		dir := apiCrate(a.name) + "/src/"
-		// The models module re-exports the protocol models that the API uses.
-		models := declNames(a.decls, a.protocol)
+		dir := apiCrate(a.Name) + "/src/"
+		models := declNames(a.Decls, a.Protocol)
 		runtime := protocolSources(ProtocolLib)
 		files[dir+"client.rs"] = clientFile(a, models, importSource{HTTPLib, httpRuntime}, runtime)
-		for n, d := range a.decls {
-			files[dir+"models/"+bareIdent(ident(snake(n)))+".rs"] = modelFile(d, models, runtime, eq, apiImpls[a.name][d.declName()])
+		for n, d := range a.Decls {
+			files[dir+"models/"+bareIdent(ident(snake(n)))+".rs"] = modelFile(d, models, runtime, eq, apiImpls[a.Name][d.DeclName()])
 		}
-		files[dir+"models/mod.rs"] = modelsModule(a.decls, a.protocol)
+		files[dir+"models/mod.rs"] = modelsModule(a.Decls, a.Protocol)
 	}
 	files[ProtocolCrate+"/src/models/mod.rs"] = modelsModule(protocol, nil)
 	return files, nil
@@ -237,7 +208,6 @@ func formatRust(files map[string]string) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	// An empty configuration stops rustfmt from looking for one above the directory.
 	if err := os.WriteFile(filepath.Join(dir, "rustfmt.toml"), nil, 0o644); err != nil {
 		return err
 	}
@@ -277,13 +247,8 @@ func formatRust(files map[string]string) error {
 // runtimeItemRE matches the declaration of a public top-level item of a runtime file.
 var runtimeItemRE = regexp.MustCompile(`(?m)^pub (?:struct|enum|trait|type|const|(?:async )?fn) ([A-Za-z_][A-Za-z0-9_]*)`)
 
-// privateRuntimeFile is the runtime file whose items the runtime's mod.rs re-exports from its
-// hidden __private module rather than from the runtime itself, since they are not part of the
-// public API.
 const privateRuntimeFile = "codegen.rs"
 
-// runtimeNames returns the names of the public items of a crate's runtime, which generated code
-// imports by name: those of the runtime's own path, and those of its __private module.
 func runtimeNames(crate string) (public, private map[string]bool, err error) {
 	entries, err := runtimeFS.ReadDir("runtime/" + crate)
 	if err != nil {
@@ -306,24 +271,18 @@ func runtimeNames(crate string) (public, private map[string]bool, err error) {
 	return public, private, nil
 }
 
-// noStd begins each crate's lib.rs: the crates use only core and alloc, so that they build for
-// targets without the standard library.
 const noStd = "#![no_std]\n\nextern crate alloc;\n\n"
 
-// scaffoldFiles returns the workspace's manifests and the crates' lib.rs files, which Generate
-// writes only where the workspace has none, so that they can be edited.
-func scaffoldFiles(apis []*api) map[string]string {
+func scaffoldFiles(apis []*model.API) map[string]string {
 	crates := []string{ProtocolCrate, HTTPCrate}
 	for _, a := range apis {
-		crates = append(crates, apiCrate(a.name))
+		crates = append(crates, apiCrate(a.Name))
 	}
 	files := map[string]string{
 		"Cargo.toml": "[workspace]\nresolver = \"2\"\nmembers = [\"" + strings.Join(crates, "\", \"") + "\"]\n",
 	}
 	manifest := func(crate, description, deps, features string) string {
 		s := "[package]\nname = \"" + crate + "\"\nversion = \"0.1.0\"\nedition = \"2021\"\n" +
-			// Generated code calls Option::is_none_or, stable since 1.82, and the no_std crates
-			// implement core::error::Error, stable since 1.81.
 			"rust-version = \"1.82\"\n" +
 			"description = \"" + description + "\"\n"
 		if features != "" {
@@ -350,12 +309,12 @@ func scaffoldFiles(apis []*api) map[string]string {
 	files[HTTPCrate+"/src/lib.rs"] = "//! The HTTP runtime that the Algorand REST API clients share.\n\n" + noStd + "mod runtime;\n\npub use runtime::*;\n"
 
 	for _, a := range apis {
-		crate := apiCrate(a.name)
+		crate := apiCrate(a.Name)
 		files[crate+"/Cargo.toml"] = manifest(crate,
-			"A client for the Algorand "+a.name+" REST API",
+			"A client for the Algorand "+a.Name+" REST API",
 			dep(ProtocolCrate)+dep(HTTPCrate),
-			"# Adds "+a.client+"::new, which sends requests with reqwest.\nreqwest = [\""+HTTPCrate+"/reqwest\"]\n")
-		files[crate+"/src/lib.rs"] = fmt.Sprintf("//! A client for the %s REST API, %s, and its models.\n", a.name, a.client) +
+			"# Adds "+a.Client+"::new, which sends requests with reqwest.\nreqwest = [\""+HTTPCrate+"/reqwest\"]\n")
+		files[crate+"/src/lib.rs"] = fmt.Sprintf("//! A client for the %s REST API, %s, and its models.\n", a.Name, a.Client) +
 			"//!\n//! The rest of the runtime is in the re-exported " + HTTPLib + " and " + ProtocolLib + " crates.\n\n" +
 			noStd + "mod client;\nmod models;\n\n" +
 			"pub use " + HTTPLib + ";\npub use " + ProtocolLib + ";\n\n" +

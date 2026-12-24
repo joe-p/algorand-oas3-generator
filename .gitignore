@@ -1,3 +1,5 @@
-# Build output of snapshots built in place, such as the Rust workspace.
+# Build output of snapshots built in place, such as the Rust workspace or Swift package.
 **/testdata/snapshot/target/
 **/testdata/snapshot/Cargo.lock
+**/testdata/snapshot/.build/
+**/testdata/snapshot/Package.resolved

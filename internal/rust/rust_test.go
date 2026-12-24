@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joe-p/algorand-oas3-generator/internal/model"
 	"github.com/joe-p/algorand-oas3-generator/internal/snapshot"
 	"github.com/joe-p/algorand-oas3-generator/internal/spec"
 )
@@ -69,9 +70,6 @@ func TestDocComment(t *testing.T) {
 	}
 }
 
-// TestSnapshot checks the code generated from the algod and indexer specs in sources/ against
-// testdata/snapshot. The snapshot is the whole workspace that Generate writes into an empty
-// directory, including the runtime and the scaffold, so it builds as is with cargo.
 func TestSnapshot(t *testing.T) {
 	algod, indexer := snapshot.SourceSpecs(t)
 	apis, err := buildAPIs(algod, indexer)
@@ -93,7 +91,6 @@ func TestSnapshot(t *testing.T) {
 	snapshot.Check(t, "sources", files)
 }
 
-// TestGenerateKeepsScaffold checks that Generate replaces only the paths it owns.
 func TestGenerateKeepsScaffold(t *testing.T) {
 	algod, indexer := snapshot.SourceSpecs(t)
 	dir := t.TempDir()
@@ -132,11 +129,6 @@ func TestGenerateKeepsScaffold(t *testing.T) {
 	}
 }
 
-// TestRustBuild generates the workspace from the algod and indexer specs in sources/, builds it
-// with warnings as errors, and runs the Rust tests in testdata/tests. It needs a Rust toolchain,
-// so it runs only with -rust. It also checks the crates with the reqwest feature, which needs
-// reqwest from the network or the local cargo cache, and builds them for a no_std target if it is
-// installed.
 func TestRustBuild(t *testing.T) {
 	if !*rustBuild {
 		t.Skip("run with -rust to build the generated Rust crates")
@@ -147,7 +139,6 @@ func TestRustBuild(t *testing.T) {
 	if err := Generate(dir, algod, indexer); err != nil {
 		t.Fatal(err)
 	}
-	// A crate that depends on every generated crate holds the tests.
 	const testCrate = "algorand-tests"
 	workspace := filepath.Join(dir, "Cargo.toml")
 	manifest, err := os.ReadFile(workspace)
@@ -196,7 +187,6 @@ func TestRustBuild(t *testing.T) {
 	}
 	t.Logf("%s", out)
 
-	// The generated code is formatted as cargo fmt formats it.
 	out, err = cargo("fmt", "--all", "--check")
 	if err != nil {
 		t.Fatalf("cargo fmt --check: %v\n%s", err, out)
@@ -207,8 +197,6 @@ func TestRustBuild(t *testing.T) {
 		t.Fatalf("cargo check with the reqwest feature: %v\n%s", err, out)
 	}
 
-	// The crates are no_std: without the reqwest feature, they build for a target that has no
-	// standard library, if its core and alloc are installed.
 	const noStdTarget = "thumbv7em-none-eabihf"
 	sysroot, err := exec.Command("rustc", "--print", "sysroot").Output()
 	if err != nil {
@@ -228,7 +216,6 @@ func TestRustBuild(t *testing.T) {
 	}
 }
 
-// TestAllOf checks which allOf forms are composed into a struct and which are rejected.
 func TestAllOf(t *testing.T) {
 	composedSchemas := map[string]bool{
 		`{"allOf": [{"$ref": "#/components/schemas/A"}]}`:                                          false,
@@ -245,7 +232,6 @@ func TestAllOf(t *testing.T) {
 	schemas := []string{
 		`"A": {"properties": {"k": {"type": "string"}}}`,
 		`"B": {"properties": {"b": {"type": "string"}}}`,
-		// Two parts that encode the same key.
 		`"Repeated": {"allOf": [{"$ref": "#/components/schemas/A"}, {"properties": {"k": {"type": "string"}}}]}`,
 	}
 	var composedNames []string
@@ -261,25 +247,23 @@ func TestAllOf(t *testing.T) {
 	root := loadTestDoc(t, `{"openapi": "3.1.0", "paths": {}, "components": {"schemas": {`+strings.Join(schemas, ",")+`}}}`)
 	components := root.Obj("components").Obj("schemas")
 	for i, src := range composedNames {
-		if got := composed(components.Obj(fmt.Sprintf("C%d", i))); got != composedSchemas[src] {
-			t.Errorf("composed(%s) = %t, want %t", src, got, composedSchemas[src])
+		if got := model.Composed(components.Obj(fmt.Sprintf("C%d", i))); got != composedSchemas[src] {
+			t.Errorf("Composed(%s) = %t, want %t", src, got, composedSchemas[src])
 		}
 	}
 	for i, src := range unsupported {
-		if err := checkSupported(components.Obj(fmt.Sprintf("U%d", i))); err == nil {
-			t.Errorf("checkSupported(%s) accepted an unsupported allOf", src)
+		if err := model.CheckSupported(components.Obj(fmt.Sprintf("U%d", i))); err == nil {
+			t.Errorf("CheckSupported(%s) accepted an unsupported allOf", src)
 		}
 	}
 
 	b := newTestBuilder(root)
-	err := b.schemaModel("Repeated", components.Obj("Repeated"))
+	err := b.SchemaModel("Repeated", components.Obj("Repeated"))
 	if err == nil || !strings.Contains(err.Error(), "key k is declared by both A and allOf[1]") {
-		t.Errorf("schemaModel with a repeated key: got %v", err)
+		t.Errorf("SchemaModel with a repeated key: got %v", err)
 	}
 }
 
-// TestRecursion checks that a struct containing itself is accepted through a Vec and rejected
-// without one, since Rust cannot lay it out.
 func TestRecursion(t *testing.T) {
 	root := loadTestDoc(t, `{"openapi": "3.1.0", "paths": {}, "components": {"schemas": {
 		"Tree": {"properties": {"children": {"type": "array", "items": {"$ref": "#/components/schemas/Tree"}}}},
@@ -287,41 +271,37 @@ func TestRecursion(t *testing.T) {
 	components := root.Obj("components").Obj("schemas")
 	for name, ok := range map[string]bool{"Tree": true, "Loop": false} {
 		b := newTestBuilder(root)
-		if err := b.schemaModel(name, components.Obj(name)); err != nil {
+		if err := b.SchemaModel(name, components.Obj(name)); err != nil {
 			t.Fatal(err)
 		}
-		err := checkRecursion(b.api)
+		err := model.CheckRecursion(b.API)
 		if ok && err != nil || !ok && (err == nil || !strings.Contains(err.Error(), "Loop -> Loop")) {
-			t.Errorf("checkRecursion(%s) = %v", name, err)
+			t.Errorf("CheckRecursion(%s) = %v", name, err)
 		}
 	}
 }
 
-// TestReservedNames checks that a schema named like a type the generated code uses is an error,
-// and that an inline enum with such a name takes its fallback name.
 func TestReservedNames(t *testing.T) {
 	root := loadTestDoc(t, `{"openapi": "3.1.0", "paths": {}, "components": {"schemas": {
 		"Result": {"properties": {"a": {"type": "string"}}},
 		"Txn": {"properties": {"type": {"type": "string", "enum": ["pay"]}}}}}}`)
 	components := root.Obj("components").Obj("schemas")
 	b := newTestBuilder(root)
-	if err := b.schemaModel("Result", components.Obj("Result")); err != nil {
+	if err := b.SchemaModel("Result", components.Obj("Result")); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkNames(b.api); err == nil || !strings.Contains(err.Error(), "Result") {
-		t.Errorf("checkNames accepted a struct named Result: %v", err)
+	if err := model.CheckNames(b.API, rustConfig()); err == nil || !strings.Contains(err.Error(), "Result") {
+		t.Errorf("CheckNames accepted a struct named Result: %v", err)
 	}
 	b = newTestBuilder(root)
-	if err := b.schemaModel("Txn", components.Obj("Txn")); err != nil {
+	if err := b.SchemaModel("Txn", components.Obj("Txn")); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := b.api.decls["TxnType"]; !ok {
-		t.Errorf("the enum of Txn.type was not named TxnType: %v", sortedNames(b.api.decls))
+	if _, ok := b.API.Decls["TxnType"]; !ok {
+		t.Errorf("the enum of Txn.type was not named TxnType: %v", model.SortedNames(b.API.Decls))
 	}
 }
 
-// TestExclusive checks that an x-algorand-exclusive property set becomes one optional union
-// field, and that the extension is rejected where it cannot be generated.
 func TestExclusive(t *testing.T) {
 	ext := func(kinds string) string {
 		return `"x-algorand-exclusive": {"name": "Auth", "description": "d", "kinds": {"$ref": "#/components/schemas/` + kinds + `"}}`
@@ -337,20 +317,20 @@ func TestExclusive(t *testing.T) {
 	components := root.Obj("components").Obj("schemas")
 
 	b := newTestBuilder(root)
-	b.canonical = map[string]bool{"Good": true, "Inner": true}
-	if err := b.schemaModel("Good", components.Obj("Good")); err != nil {
+	b.Canonical = map[string]bool{"Good": true, "Inner": true}
+	if err := b.SchemaModel("Good", components.Obj("Good")); err != nil {
 		t.Fatal(err)
 	}
-	d := b.api.decls["Good"].(*structDecl)
+	d := b.API.Decls["Good"].(*model.StructDecl)
 	var got []string
-	for _, f := range d.fields {
-		got = append(got, f.name+":"+fieldType(f))
+	for _, f := range d.Fields {
+		got = append(got, f.Name+":"+fieldType(f))
 	}
 	if want := []string{"auth:Option<Auth>", "c:u64"}; strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("Good fields = %v, want %v", got, want)
 	}
-	u, ok := b.api.decls["Auth"].(*unionDecl)
-	if !ok || u.kind != "Kind" || len(u.cases) != 2 || u.cases[0] != (unionCase{"a", "A", "A", "Bytes", "A."}) || u.cases[1].typ != "Inner" {
+	u, ok := b.API.Decls["Auth"].(*model.UnionDecl)
+	if !ok || u.Kind != "Kind" || len(u.Cases) != 2 || u.Cases[0].Key != "a" || u.Cases[0].Name != "A" || u.Cases[0].KindVariant != "A" || rustType(u.Cases[0].Type) != "Bytes" || u.Cases[0].Doc != "A." || rustType(u.Cases[1].Type) != "Inner" {
 		t.Errorf("Auth = %+v", u)
 	}
 
@@ -359,20 +339,17 @@ func TestExclusive(t *testing.T) {
 		"NotAnEnum":    "is not a string enum",
 	} {
 		b := newTestBuilder(root)
-		b.canonical = map[string]bool{name: true, "Inner": true}
-		if err := b.schemaModel(name, components.Obj(name)); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("schemaModel(%s) = %v, want %q", name, err, want)
+		b.Canonical = map[string]bool{name: true, "Inner": true}
+		if err := b.SchemaModel(name, components.Obj(name)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("SchemaModel(%s) = %v, want %q", name, err, want)
 		}
 	}
 	b = newTestBuilder(root)
-	if err := b.schemaModel("Good", components.Obj("Good")); err == nil || !strings.Contains(err.Error(), "only protocol structures") {
-		t.Errorf("schemaModel of a non-canonical struct = %v", err)
+	if err := b.SchemaModel("Good", components.Obj("Good")); err == nil || !strings.Contains(err.Error(), "only protocol structures") {
+		t.Errorf("SchemaModel of a non-canonical struct = %v", err)
 	}
 }
 
-// TestZeroIsNone checks that x-algorand-zero-is-none makes a protocol field optional, that
-// x-algorand-byte-length gives a fixed-size array, and that both are rejected where they cannot
-// be generated.
 func TestZeroIsNone(t *testing.T) {
 	root := loadTestDoc(t, `{"openapi": "3.1.0", "paths": {}, "components": {"schemas": {
 		"Inner": {"properties": {"k": {"type": "integer"}}},
@@ -386,13 +363,13 @@ func TestZeroIsNone(t *testing.T) {
 	components := root.Obj("components").Obj("schemas")
 
 	b := newTestBuilder(root)
-	b.canonical = map[string]bool{"Good": true}
-	if err := b.schemaModel("Good", components.Obj("Good")); err != nil {
+	b.Canonical = map[string]bool{"Good": true}
+	if err := b.SchemaModel("Good", components.Obj("Good")); err != nil {
 		t.Fatal(err)
 	}
 	var got []string
-	for _, f := range b.api.decls["Good"].(*structDecl).fields {
-		got = append(got, fmt.Sprintf("%s:%s:%v", f.name, fieldType(f), f.zeroIsNone))
+	for _, f := range b.API.Decls["Good"].(*model.StructDecl).Fields {
+		got = append(got, fmt.Sprintf("%s:%s:%v", f.Name, fieldType(f), f.ZeroIsNone))
 	}
 	want := []string{"amt:u64:false", "id:Option<u64>:true", "lx:Option<[u8; 32]>:true", "to:Option<Address>:true"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
@@ -404,19 +381,17 @@ func TestZeroIsNone(t *testing.T) {
 		"BadLength": "is not a positive integer",
 	} {
 		b := newTestBuilder(root)
-		b.canonical = map[string]bool{name: true, "Inner": true}
-		if err := b.schemaModel(name, components.Obj(name)); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("schemaModel(%s) = %v, want %q", name, err, want)
+		b.Canonical = map[string]bool{name: true, "Inner": true}
+		if err := b.SchemaModel(name, components.Obj(name)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("SchemaModel(%s) = %v, want %q", name, err, want)
 		}
 	}
 	b = newTestBuilder(root)
-	if err := b.schemaModel("Good", components.Obj("Good")); err == nil || !strings.Contains(err.Error(), "x-algorand-zero-is-none is only for") {
-		t.Errorf("schemaModel of a non-canonical struct = %v", err)
+	if err := b.SchemaModel("Good", components.Obj("Good")); err == nil || !strings.Contains(err.Error(), "x-algorand-zero-is-none is only for") {
+		t.Errorf("SchemaModel of a non-canonical struct = %v", err)
 	}
 }
 
-// TestTagged checks that a tagged schema becomes an enum with a case per tag value and an Unknown
-// case, and that the extension is rejected where it cannot be generated.
 func TestTagged(t *testing.T) {
 	tagged := func(variants string) string {
 		return `{"properties": {"t": {"$ref": "#/components/schemas/Kind"}, "a": {"type": "string", "format": "byte"}, "n": {"type": "integer"}},
@@ -432,22 +407,21 @@ func TestTagged(t *testing.T) {
 	components := root.Obj("components").Obj("schemas")
 
 	b := newTestBuilder(root)
-	b.canonical = map[string]bool{"Good": true}
-	if err := b.schemaModel("Good", components.Obj("Good")); err != nil {
+	b.Canonical = map[string]bool{"Good": true}
+	if err := b.SchemaModel("Good", components.Obj("Good")); err != nil {
 		t.Fatal(err)
 	}
-	d, ok := b.api.decls["Good"].(*taggedDecl)
+	d, ok := b.API.Decls["Good"].(*model.TaggedDecl)
 	if !ok {
-		t.Fatalf("Good = %T", b.api.decls["Good"])
+		t.Fatalf("Good = %T", b.API.Decls["Good"])
 	}
 	var got []string
-	for _, v := range d.variants {
-		got = append(got, fmt.Sprintf("%s:%s:%d:%v", v.name, v.tagVariant, v.member, v.unused))
+	for _, v := range d.Variants {
+		got = append(got, fmt.Sprintf("%s:%s:%d:%v", v.Name, v.TagVariant, v.Member, v.Unused))
 	}
-	// The members are a, n, t in key order.
 	want := []string{"Bytes:Bytes:0:[1]", "Number:Number:1:[0]", "Empty:Empty:-1:[0 1]"}
-	if strings.Join(got, " ") != strings.Join(want, " ") || d.tag.key != "t" || d.tag.typ != "Kind" {
-		t.Errorf("Good variants = %v, tag %+v; want %v", got, d.tag, want)
+	if strings.Join(got, " ") != strings.Join(want, " ") || d.Tag.Key != "t" || rustType(d.Tag.Type) != "Kind" {
+		t.Errorf("Good variants = %v, tag %+v; want %v", got, d.Tag, want)
 	}
 
 	for name, want := range map[string]string{
@@ -457,19 +431,17 @@ func TestTagged(t *testing.T) {
 		"NotAValue": "variant 4 is not a value",
 	} {
 		b := newTestBuilder(root)
-		b.canonical = map[string]bool{name: true}
-		if err := b.schemaModel(name, components.Obj(name)); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("schemaModel(%s) = %v, want %q", name, err, want)
+		b.Canonical = map[string]bool{name: true}
+		if err := b.SchemaModel(name, components.Obj(name)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("SchemaModel(%s) = %v, want %q", name, err, want)
 		}
 	}
 	b = newTestBuilder(root)
-	if err := b.schemaModel("Good", components.Obj("Good")); err == nil || !strings.Contains(err.Error(), "only protocol structures") {
-		t.Errorf("schemaModel of a non-canonical union = %v", err)
+	if err := b.SchemaModel("Good", components.Obj("Good")); err == nil || !strings.Contains(err.Error(), "only protocol structures") {
+		t.Errorf("SchemaModel of a non-canonical union = %v", err)
 	}
 }
 
-// TestNamedTagged checks that a named tagged union is a field of its struct, holding the allOf
-// parts and properties that its variants use, beside the struct's other members.
 func TestNamedTagged(t *testing.T) {
 	named := func(variants string) string {
 		return `{"allOf": [{"$ref": "#/components/schemas/Head", "x-go-name": "Header"}, {"$ref": "#/components/schemas/A"}, {"$ref": "#/components/schemas/B"}],
@@ -487,28 +459,28 @@ func TestNamedTagged(t *testing.T) {
 	canonical := map[string]bool{"Good": true, "NotAPart": true, "Head": true, "A": true, "B": true}
 
 	b := newTestBuilder(root)
-	b.canonical = canonical
-	if err := b.schemaModel("Good", components.Obj("Good")); err != nil {
+	b.Canonical = canonical
+	if err := b.SchemaModel("Good", components.Obj("Good")); err != nil {
 		t.Fatal(err)
 	}
-	d := b.api.decls["Good"].(*structDecl)
+	d := b.API.Decls["Good"].(*model.StructDecl)
 	var fields []string
-	for _, f := range d.fields {
-		fields = append(fields, f.name+":"+f.typ)
+	for _, f := range d.Fields {
+		fields = append(fields, f.Name+":"+rustType(f.Type))
 	}
 	if want := "header:Head fields:Body z:u64"; strings.Join(fields, " ") != want {
 		t.Errorf("Good fields = %v, want %s", fields, want)
 	}
-	u, ok := b.api.decls["Body"].(*taggedDecl)
-	if !ok || u.standalone {
-		t.Fatalf("Body = %+v", b.api.decls["Body"])
+	u, ok := b.API.Decls["Body"].(*model.TaggedDecl)
+	if !ok || u.Standalone {
+		t.Fatalf("Body = %+v", b.API.Decls["Body"])
 	}
 	var members, variants []string
-	for _, m := range u.members {
-		members = append(members, fmt.Sprintf("%s:%s:%t", m.name, m.typ, m.embedded))
+	for _, m := range u.Members {
+		members = append(members, fmt.Sprintf("%s:%s:%t", m.Name, rustType(m.Type), m.Embedded))
 	}
-	for _, v := range u.variants {
-		variants = append(variants, fmt.Sprintf("%s:%d:%v", v.name, v.member, v.unused))
+	for _, v := range u.Variants {
+		variants = append(variants, fmt.Sprintf("%s:%d:%v", v.Name, v.Member, v.Unused))
 	}
 	if want := "a:A:true b:B:true c:u64:false t:Kind:false"; strings.Join(members, " ") != want {
 		t.Errorf("Body members = %v, want %s", members, want)
@@ -516,15 +488,14 @@ func TestNamedTagged(t *testing.T) {
 	if want := "A:0:[1 2] B:1:[0 2] C:2:[0 1]"; strings.Join(variants, " ") != want {
 		t.Errorf("Body variants = %v, want %s", variants, want)
 	}
-	// Unknown's raw entries leave out the tag and the keys of the struct's other members.
-	if want := "t h z"; strings.Join(u.rawExcluded, " ") != want {
-		t.Errorf("Body rawExcluded = %v, want %s", u.rawExcluded, want)
+	if want := "t h z"; strings.Join(u.RawExcluded, " ") != want {
+		t.Errorf("Body RawExcluded = %v, want %s", u.RawExcluded, want)
 	}
 
 	b = newTestBuilder(root)
-	b.canonical = canonical
-	if err := b.schemaModel("NotAPart", components.Obj("NotAPart")); err == nil || !strings.Contains(err.Error(), "is not an allOf part") {
-		t.Errorf("schemaModel(NotAPart) = %v", err)
+	b.Canonical = canonical
+	if err := b.SchemaModel("NotAPart", components.Obj("NotAPart")); err == nil || !strings.Contains(err.Error(), "is not an allOf part") {
+		t.Errorf("SchemaModel(NotAPart) = %v", err)
 	}
 }
 
@@ -541,7 +512,6 @@ func loadTestDoc(t *testing.T, doc string) *spec.Obj {
 	return root
 }
 
-func newTestBuilder(root *spec.Obj) *builder {
-	return &builder{root: root, api: &api{name: "test", namespace: "Test", client: "TestClient", decls: map[string]decl{}, protocol: map[string]decl{}},
-		sources: map[string]string{}, canonical: map[string]bool{}, protocol: map[string]bool{}}
+func newTestBuilder(root *spec.Obj) *model.Builder {
+	return model.NewBuilder(root, rustConfig())
 }

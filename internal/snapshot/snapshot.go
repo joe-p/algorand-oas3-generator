@@ -70,7 +70,7 @@ func LoadSources(t *testing.T) (algod, indexer *spec.API) {
 // buildOutput are the files and directories that building a snapshot in place creates, such as
 // cargo's target directory and lock file. They are not part of the snapshot: ReadTree skips
 // them and Check -update keeps them.
-var buildOutput = map[string]bool{"target": true, "Cargo.lock": true}
+var buildOutput = map[string]bool{"target": true, "Cargo.lock": true, ".build": true, "Package.resolved": true}
 
 // ReadTree returns the files under root by slash-separated path relative to root, without build
 // output.

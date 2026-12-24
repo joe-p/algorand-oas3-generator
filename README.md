@@ -7,7 +7,7 @@ replaces the Java/Velocity generator in
 OpenAPI 3.0 and 3.1 specs directly.
 
 The first argument selects the SDK (`go`, `java`, `typescript`, `python`,
-or `rust`):
+`rust`, or `swift`):
 
 ```bash
 go run . go -sdk path/to/go-algorand-sdk \
@@ -24,6 +24,7 @@ What each language generates:
 | `typescript` | js-algorand-sdk | `src/client/v2/{algod,indexer}/models/types.ts` (the clients are hand-written) |
 | `python` | py-algorand-sdk | `algosdk/v2client/models`: one module per model and `__init__.py` (the clients and `simulate_request.py` are hand-written) |
 | `rust` | a Cargo workspace | `algorand-protocol` (`Block` and the models it uses), `algorand-http`, and `algorand-algod` and `algorand-indexer`, each with its `client.rs` and `models` (see "Rust" below) |
+| `swift` | a SwiftPM package | `AlgorandProtocol` (consensus models, encoding, and protocol helpers), `AlgorandHTTP`, `AlgorandAlgod`, and `AlgorandIndexer` (see "Swift" below) |
 
 Both `-algod` and `-indexer` are required. The two APIs share model files (see
 "Algod and indexer models" below), so generating from one spec alone would
@@ -326,22 +327,81 @@ Models are generated only for schemas reachable from operations that are not
 tagged `private` or `experimental`. Schemas used only inside an
 `x-algorand-format` schema are also left out.
 
+## Swift
+
+Like Rust, there is no earlier Swift SDK to stay compatible with, so the Swift
+generator (`internal/swift`) reads the specs as written (`spec.AlgodNoLegacy`
+and `spec.IndexerNoLegacy`) through the shared document walker in
+`internal/model` and produces a Swift 6 SwiftPM package (`Package.swift`) with
+zero third-party dependencies:
+
+- **Modules**: `AlgorandProtocol` holds the consensus structures
+  (`x-algorand-consensus` roots and everything they reference) plus the
+  hand-written encoding and protocol runtime (pure Swift standard library, no
+  Foundation or external crypto dependencies: self-contained SHA-512/256,
+  SHA-512, SHA-256, RFC 4648 Base32/Base64, JSON, canonical msgpack, and
+  Edwards25519 field arithmetic). `AlgorandHTTP` holds `HTTPTransport`,
+  `URLSessionTransport` (with `FoundationNetworking` on Linux), and request/error
+  helpers. `AlgorandAlgod` and `AlgorandIndexer` hold their clients and models
+  in separate modules so `AlgorandAlgod.Account` and `AlgorandIndexer.Account`
+  stay distinct. `AlgorandAlgod` re-exports `AlgorandProtocol` and `AlgorandHTTP`
+  (`@_exported import`), while `AlgorandIndexer` re-exports `AlgorandHTTP` and
+  typealiases only `AlgorandProtocol`'s runtime types so `AlgorandIndexer`'s own
+  `Transaction` does not clash.
+- **Names**: types use `UpperCamelCase`, and properties, parameters, methods,
+  and enum cases use `lowerCamelCase` with Swift initialism rules (`appID`,
+  `assetID`, `kvMods`, `url`, `ids`, `txid`). Keywords are escaped with
+  backticks (`` `protocol` ``, `` `default` ``), and `self`/`Self`/`Type`/
+  `Protocol` get a trailing underscore. Unlike Rust, Swift has no standard
+  library `Box`, so algod's `Box` schema keeps its name. Protocol `Hashable` is
+  named `AlgorandHashable` and the HTTP client error type is `ClientError` to
+  avoid shadowing `Swift.Hashable` and `Swift.Error`. Operations drop a leading
+  `get` (`getBlock` is `AlgodClient.block`).
+- **Models & fields**: all generated models, enums, unions, and transports
+  conform to `Sendable`, `Equatable`, and `Hashable`. Generated structs include
+  a `public init(...)` with zero/`nil` defaults for every field and conform to
+  `WireDefault` (`wireZero`), so callers can construct partial structs directly
+  (`PaymentTxnFields(amount: 5, receiver: addr)`). Fixed-length byte arrays
+  (`x-algorand-byte-length`) map to `FixedBytes<Length>` (with `Bytes32` for
+  32-byte leases), `x-algorand-zero-is-none` fields are optional (`T?`),
+  `x-algorand-exclusive` sets become optional Swift enums, and
+  `x-algorand-tagged` schemas become enums with an `unknown` case keeping raw
+  entries. Open enums include `case unknown(UnknownValue<Self>)`, preventing
+  `unknown` from holding a listed value.
+- **Protocol helpers**: ports the full deterministic protocol runtime and model
+  extensions (`HashId` with all 48 cases, `SigScheme`, `AlgorandHashable`,
+  signing preimages, derived addresses including the non-canonical
+  Edwards25519 curve-point check and canonical salt selection, transaction/inner/
+  group IDs, payset commitments, in-block genesis restoration, multisig merging,
+  and `Genesis.hash()`).
+- **Clients**: `AlgodClient` and `IndexerClient` expose `async throws` methods
+  taking path and required parameters followed by `params: <Operation>Params = .init()`
+  when the operation has optional parameters. They request `format=msgpack`
+  wherever the success response lists `application/msgpack`.
+
+The generator replaces `Sources/AlgorandProtocol/{Runtime,Models}`,
+`Sources/AlgorandHTTP/Runtime`, `Sources/AlgorandAlgod/{Models,Client.swift}`,
+and `Sources/AlgorandIndexer/{Models,Client.swift}`, and writes `Package.swift`
+and `Exports.swift` only where they are missing.
+
 ## Layout
 
 | Package | Purpose |
 | --- | --- |
 | `.` (`main.go`) | Command line: the language argument and flags |
 | `internal/spec` | Loading, Swagger 2.0 mapping, OpenAPI 3 normalization and its compat settings (`spec.go`, `compat.go`); JSON objects that keep key order (`node.go`); spec to models and queries, ported from the Java `OpenApiParser` (`parse.go`); case conversion and comment wrapping matching the Java generator (`strings.go`) |
+| `internal/model` | Language-neutral document walker (`model.go`) and naming/doc utilities (`names.go`) shared by non-legacy generators (`rust`, `swift`) |
 | `internal/golang` | Go emitter, ported from `go_templates`, and its naming and exception tables |
 | `internal/java` | Java emitter, ported from the Java generator's `JavaGenerator` |
 | `internal/typescript` | TypeScript emitter and type overrides, ported from `typescript_templates` |
 | `internal/python` | Python emitter in the style of the SDK's openapi-generator models |
-| `internal/rust` | Rust emitter: the document walk (`model.go`), source output (`emit.go`), naming (`names.go`), the workspace and its scaffold (`rust.go`), protocol model methods (`protocol_impls.go`), and the Rust runtime of each crate (`runtime`) |
+| `internal/rust` | Rust emitter: type mapping (`model.go`), source output (`emit.go`), naming (`names.go`), the workspace and its scaffold (`rust.go`), protocol model methods (`protocol_impls.go`), and the Rust runtime of each crate (`runtime`) |
+| `internal/swift` | Swift emitter: type mapping (`model.go`), source output (`emit.go`), naming (`names.go`), the SwiftPM package and its scaffold (`swift.go`), protocol model methods (`protocol_impls.go`), and the Swift runtime (`runtime`) |
 | `internal/snapshot` | Helpers for the snapshot tests |
 
 Each language package exports one function, `Generate`. The legacy languages
 take the parsed APIs (`Generate(sdkDir string, algod, indexer *spec.API) error`);
-Rust takes the spec paths (`Generate(sdkDir, algodSpec, indexerSpec string) error`).
+Rust and Swift take the spec paths (`Generate(sdkDir, algodSpec, indexerSpec string) error`).
 
 ## Tests
 
@@ -367,7 +427,7 @@ are ignored by git and by the snapshot tests. The Python snapshot passes
 run:
 
 ```bash
-go test ./internal/golang ./internal/java ./internal/python ./internal/typescript ./internal/rust -run TestSnapshot -update
+go test ./internal/golang ./internal/java ./internal/python ./internal/typescript ./internal/rust ./internal/swift -run TestSnapshot -update
 ```
 
 To check SDK compatibility, generate into a clean checkout of each SDK and
@@ -392,4 +452,13 @@ It needs a Rust toolchain, so it runs only when asked:
 
 ```bash
 go test ./internal/rust -run TestRustBuild -rust
+```
+
+`TestSwiftBuild` generates the Swift package from the specs in `sources/`, adds
+the Swift Testing suite in `internal/swift/testdata/tests`, and runs `swift test`
+with `-warnings-as-errors`. It needs a Swift 6 toolchain, so it runs only when
+asked:
+
+```bash
+go test ./internal/swift -run TestSwiftBuild -swift
 ```
