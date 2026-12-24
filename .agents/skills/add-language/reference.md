@@ -1,7 +1,7 @@
 # Rules a new language generator must follow
 
 Each rule names where the Rust generator implements it. Paths are relative to the repository
-root; `model.go`, `emit.go`, `names.go`, and `rust.go` are in `internal/rust/`.
+root; `model.go`, `emit.go`, `names.go`, `protocol_impls.go`, and `rust.go` are in `internal/rust/`.
 
 ## Checklist
 
@@ -17,6 +17,8 @@ Use this as the review list for a new generator.
 - [ ] Go strings in canonical structures are byte strings, not text
 - [ ] Msgpack writer sorts map keys canonically and uses minimal integer encodings
 - [ ] JSON reader keeps full uint64 and int64 precision
+- [ ] Protocol runtime ports `runtime/algorand-protocol/protocol.rs`: `HashId` (48 prefixes), `SigScheme`, `Hashable`, domain-separated SHA-512/256 / SHA-512 / SHA-256, signing preimages, derived addresses (including `edwards25519.Point.SetBytes`-compatible curve check and canonical salt), `inner_transaction_id`, `tx_group_id`, and flat/genesis payset commitments
+- [ ] Protocol model methods port `protocol_impls.go`: `Transaction`, `SignedTransaction`, `BlockHeader`, `Block`, `SignedTransactionInBlock`, `MultisigSignature`, `SaltedKeySignature`, `LogicSignature`, and algod's `Genesis` (custom `hash_rep`)
 - [ ] `allOf` `$ref` parts are members encoded flattened into the parent map; repeated keys rejected
 - [ ] Integers without a format are unsigned 64-bit
 - [ ] `x-algorand-format` Address / BlockHash / Digest / base64 mapped; `x-algorand-lossy-json` → byte string
@@ -45,10 +47,12 @@ Use this as the review list for a new generator.
   the other `x-algorand-format` schemas instead of turning them into opaque hints.
 - After `normalize` (`internal/spec/spec.go`): nullable refs and type lists become plain
   schemas with `x-nullable: true`; `requestBody` becomes an `in: body` parameter named by
-  `x-body-name`; response and body media types are in `x-content-types`; parameter schema keywords
-  are on the parameter itself.
+  `x-body-name` or `x-codegen-request-body-name`; response and body media types are in
+  `x-content-types`; parameter schema keywords are on the parameter itself.
 - `IndexerNoLegacy.addedDigestHints` adds `Digest` to indexer's `txid` parameters. Indexer's
-  `group-id` stays bytes because indexer parses it as base64.
+  `group-id` stays bytes because indexer parses it as base64. `IndexerNoLegacy.addedByteFormats`
+  adds `format: byte` to indexer's base64-encoded application state keys and values so models
+  decode them to bytes automatically.
 - `algod.oas3.yml` is JSON despite its extension. The decoder uses `json.Number`, so enum integers
   keep their exact text.
 
@@ -97,9 +101,147 @@ go-algorand encodes protocol structures with `codec` `omitempty` on every field,
 - Proof: `canonical_vectors` in `testdata/tests/algorand_client.rs` hash `"TX" + encoding` and the block header encoding and compare
   them with IDs computed by go-algorand.
 
-Out of scope for the generator (belongs to the SDK built on top): computing transaction/group IDs,
-the bytes each signature type signs, restoring genesis ID/hash on a block's transactions,
-multisig merging.
+## Protocol runtime and model helpers
+
+Port the deterministic protocol helpers from `runtime/algorand-protocol/protocol.rs` and the model
+methods from `protocol_impls.go` verbatim in behavior. Re-export the protocol runtime's public
+types and functions from the API packages (as `scaffoldFiles` in `rust.go` does), and add any
+runtime type names that could collide with models to the reserved-name set.
+
+Out of scope (stays out of the runtime): signature creation and verification (callers sign the
+returned bytes with their chosen crypto library), fee or minimum-balance (MBR) checks, ledger or
+consensus state rules, participation logic, merkle trees, and AVM execution.
+
+### Protocol runtime (`runtime/algorand-protocol/protocol.rs`)
+
+- **Types and constants**: `ProtocolError`, `TransactionId` (alias for `Sha512_256Digest`, in
+  `bytes.rs`), `MAX_TX_GROUP_SIZE = 16`, `MULTISIG_ADDR_PREFIX = b"MultisigAddr"`.
+- **`HashId`**: open/non-exhaustive enum of all 48 domain-separation prefixes from go-algorand's
+  `protocol/hash.go` (in the same order, with `ALL`, string/byte representation, and display):
+  `AppIndex` (`"appID"`), `ArcReserved` (`"arc"`), `AuctionBid` (`"aB"`), `AuctionDeposit`
+  (`"aD"`), `AuctionOutcomes` (`"aO"`), `AuctionParams` (`"aP"`), `AuctionSettlement` (`"aS"`),
+  `AgreementSelector` (`"AS"`), `BlockHeader256` (`"B256"`), `BlockHeader` (`"BH"`),
+  `BalanceRecord` (`"BR"`), `Credential` (`"CR"`), `Genesis` (`"GE"`), `KeysInMss` (`"KP"`),
+  `MerkleArrayNode` (`"MA"`), `MerkleVectorCommitmentBottomLeaf` (`"MB"`), `Message` (`"MX"`),
+  `MultisigProgram` (`"MsigProgram"`), `NetIdentityChallenge` (`"NIC"`),
+  `NetIdentityChallengeResponse` (`"NIR"`), `NetIdentityVerificationMessage` (`"NIV"`),
+  `NetPrioResponse` (`"NPR"`), `OnlineAccount` (`"OA"`), `OnlineRoundParams` (`"ORP"`),
+  `OneTimeSigKey1` (`"OT1"`), `OneTimeSigKey2` (`"OT2"`), `PaysetFlat` (`"PF"`), `Payload`
+  (`"PL"`), `PostQuantumAddress` (`"PQA"`), `PostQuantumKey` (`"PQK"`),
+  `PostQuantumDelegatedProgram` (`"PQProgram"`), `Program` (`"Program"`), `ProgramData`
+  (`"ProgData"`), `ProposerSeed` (`"PS"`), `ParticipationKeys` (`"PK"`), `Seed` (`"SD"`),
+  `SpecialAddr` (`"SpecialAddr"`), `SignedTxnInBlock` (`"STIB"`), `StateProofCoin` (`"spc"`),
+  `StateProofMessage` (`"spm"`), `StateProofPart` (`"spp"`), `StateProofSig` (`"sps"`),
+  `StateProofVerCtx` (`"spv"`), `TestHashable` (`"TE"`), `TxGroup` (`"TG"`), `TxnMerkleLeaf`
+  (`"TL"`), `Transaction` (`"TX"`), `Vote` (`"VO"`).
+- **`SigScheme`**: 2-byte account authorization scheme identifier with constants `ED25519` (`ed`),
+  `FALCON_1024` (`f1`), `FALCON_512` (`f5`), `ML_DSA_44` (`m4`), `ML_DSA_65` (`m6`), `ML_DSA_87`
+  (`m8`), `SECP256K1` (`k1`), `SECP256R1` (`r1`), and `LOGIC_SIG` (`ls`), plus `public_key_size`
+  (`ed`: 32, `f1`: 1793, `f5`: 897, `m4`: 1312, `m6`: 1952, `m8`: 2592, `k1`/`r1`: 33; `None` for
+  `ls`/other) and `max_signature_size` (`ed`: 64, `f1`: 1423, `f5`: 713, `m4`: 2420, `m6`: 3309,
+  `m8`: 4627, `k1`/`r1`: 64; `None` for `ls`/other).
+- **Canonical encoding and hashing**:
+  - `canonical_bytes(value)`: canonical msgpack encoding (`WireFormat::Msgpack` with canonical
+    context).
+  - `prefixed_bytes(id, data)`: `id || data`.
+  - `hash_bytes(id, data)`: `SHA-512/256(id || data)` → `Sha512_256Digest`.
+  - `hash_sha512(id, data)`: `SHA-512(id || data)` → `Bytes` (64 bytes).
+  - `hash_sha256(id, data)`: `SHA-256(id || data)` → `Sha512_256Digest` (32 bytes).
+  - `Hashable` interface/trait with `HASH_ID`: `hash_rep()` (`prefixed_bytes(HASH_ID, canonical_bytes(self))`),
+    `signing_bytes()` (defaults to `hash_rep()`; Ed25519/Falcon sign directly, ECDSA hashes with
+    SHA-256 first), `hash_obj()` (`SHA-512/256(hash_rep())`), and `hash_obj_sha512()`
+    (`SHA-512(hash_rep())`).
+- **Signing preimages**:
+  - `message_signing_bytes(message)`: `"MX" || message`.
+  - `program_signing_bytes(program)`: `"Program" || program`.
+  - `multisig_program_signing_bytes(authorizer, program)`: `"MsigProgram" || authorizer(32B) || program`.
+  - `salted_key_program_signing_bytes(authorizer, program)`: `"PQProgram" || authorizer(32B) || program`.
+  - `teal_sign_data(data, contract_address)`: `"ProgData" || contract_address(32B) || data`.
+- **Derived addresses**:
+  - `logic_signature_address(program)`: `Address(SHA-512/256("Program" || program))`.
+  - `multisig_address(version, threshold, public_keys)`: rejects `version != 1`, `threshold == 0`,
+    empty `public_keys`, `threshold > len(public_keys)`, or any key with `len != 32`; returns
+    `Address(SHA-512/256("MultisigAddr" || version(u8) || threshold(u8) || keys...))`.
+  - `app_address(app_id)`: `Address(SHA-512/256("appID" || be64(app_id)))`.
+  - `special_address(name)`: `Address(SHA-512/256("SpecialAddr" || name))`;
+    `state_proof_sender()` = `special_address("StateProofSender")`.
+  - `salted_address(scheme, salt, public_key)`:
+    `Address(SHA-512/256("PQA" || scheme(2B) || salt(u8) || public_key))`.
+  - `is_edwards25519_point(encoded)` and `Address::is_off_ed25519_curve()`: must match Go's
+    `edwards25519.Point.SetBytes` decoding rules — 32 bytes only, reduces `y` mod $2^{255} - 19$
+    **accepting non-canonical field encodings** ($\ge p$) and a zero `x`-coordinate with either
+    sign bit, checks whether $(y^2 - 1)/(d y^2 + 1)$ is a square mod $p$, and does **not** check
+    subgroup membership. Port the self-contained field arithmetic from `protocol.rs` rather than
+    relying on a strict crypto library whose decoder may disagree on canonical-salt selection.
+  - `canonical_address_salt(scheme, public_key)`: returns the lowest `(salt, address)` in
+    `0..=255` where `address.is_off_ed25519_curve()`, or an error if none.
+- **Transaction, group, and payset hashes**:
+  - `inner_transaction_id(parent, index, encoded)`:
+    `SHA-512/256("TX" || parent(32B) || be64(index) || encoded)`.
+  - `tx_group_id(txids)`: `SHA-512/256("TG" || msgpack({"txlist": [txids...]}))`; an empty slice
+    omits `"txlist"` (encodes an empty map `{}`).
+  - `payset_commit_flat(payset)`: `SHA-512/256("PF" || msgpack(payset))`, encoding an empty payset
+    as msgpack `nil` (non-genesis blocks).
+  - `payset_commit_genesis(payset)`: same, except an empty payset encodes as an empty array `[]`.
+
+### Model methods (`protocol_impls.go`, emitted by `emit.go` / `rust.go`)
+
+- **`Transaction`** (`Hashable` with `HashId::Transaction`):
+  - `id()` → `hash_obj()`; `id_without_group()` clears `header.group` and returns `id()`;
+    `inner_id(parent, index)` → `inner_transaction_id(parent, index, canonical_bytes(self))`;
+    `signing_bytes()` → `Hashable::signing_bytes()`.
+  - `group_id(transactions)`: rejects `len > 16` or any transaction with a non-zero `header.group`;
+    returns `tx_group_id` of each transaction's `id_without_group()`.
+  - `assign_group(transactions)`: computes `group_id` and assigns it to every transaction's
+    `header.group`.
+  - `check_group(transactions)`: empty slice or single transaction with no/zero group returns
+    `TransactionId::ZERO`; multi-transaction group requires every transaction to have the same
+    non-zero group, rejects duplicate `id_without_group()` values, and verifies `tx_group_id`
+    matches the group.
+- **`SignedTransaction`**:
+  - `authorizer()` → `auth_addr` if set, else `transaction.header.sender`.
+  - `id()` → `transaction.id()`; `signing_bytes()` → `transaction.signing_bytes()`.
+  - `merge_multisig(other)`: requires equal `transaction`, equal `auth_addr`, and `Signature::Msig`
+    on both; merges via `MultisigSignature::merge`.
+- **`BlockHeader`** (`Hashable` with `HashId::BlockHeader`):
+  - `hash()` → `BlockHash(hash_obj().0)`; `hash_512()` → `hash_obj_sha512()`.
+  - `decode_signed_transaction(in_block)`: current block format rules — errors if the in-block
+    transaction already sets `genesis_id` or `genesis_hash` or has `has_genesis_hash == true`;
+    restores `genesis_id` from the header when `has_genesis_id` is true, always sets `genesis_hash`
+    from the header, and returns `(SignedTransaction, ApplyData)`.
+  - `encode_signed_transaction(signed, apply_data)`: current block format rules — if `genesis_id`
+    is non-empty, requires it to match the header, clears it, and sets `has_genesis_id = true`;
+    requires `genesis_hash` to match the header and clears it; sets `has_genesis_hash = false`;
+    returns `SignedTransactionInBlock`.
+- **`Block`**: `hash()` (`block_header.hash()`), `payset_commit_flat()`, `payset_commit_genesis()`.
+- **`SignedTransactionInBlock`** (`Hashable` with `HashId::SignedTxnInBlock`): `hash()` → `hash_obj()`.
+- **`MultisigSignature`**:
+  - `address()`: checks `version` and `threshold` fit in `u8`, calls `multisig_address`.
+  - `signature_count()`: number of subsignatures with non-empty `signature`.
+  - `delegation_signing_bytes(program)`: `multisig_program_signing_bytes(self.address()?, program)`.
+  - `merge(other)`: checks matching `version`, `threshold`, subsignature count, and per-index
+    `public_key`; fills empty signatures from `other` and errors on conflicting non-empty
+    signatures (without cryptographic verification).
+- **`SaltedKeySignature`**:
+  - `address()`: checks 2-byte `scheme` and `u8` `salt`, calls `salted_address`.
+  - `is_logic_sig()`: `scheme == b"ls"`.
+  - `delegation_signing_bytes(program)`: `salted_key_program_signing_bytes(self.address()?, program)`.
+- **`LogicSignature`**:
+  - `program_address()` → `logic_signature_address(&logic)`.
+  - `program_signing_bytes()` → `program_signing_bytes(&logic)`.
+  - `delegation_signing_bytes(authorizer)`: `Delegation::Lmsig` →
+    `multisig_program_signing_bytes(authorizer, &logic)`, `Delegation::SaltedKeySig` →
+    `salted_key_program_signing_bytes(authorizer, &logic)`, otherwise →
+    `program_signing_bytes(&logic)`.
+- **`Genesis`** (in the algod API package via `apiImpls`, not the protocol package; `Hashable`
+  with `HashId::Genesis`):
+  - `hash()` → `hash_obj()`.
+  - Overrides `hash_rep()` because `Genesis` is a non-canonical REST model whose hash uses
+    go-algorand's specific msgpack layout: omits empty/zero/false top-level keys (`"id"`,
+    `"network"`, `"proto"`, `"alloc"`, `"rwd"`, `"fees"`, `"timestamp"`, `"comment"`, `"devmode"`
+    only when `true`); each allocation entry always writes `"addr"` (address string), `"comment"`,
+    and `"state"` (omitting zero/empty fields `"algo"`, `"onl"`, `"sel"`, `"stprf"`, `"vote"`,
+    `"voteFst"`, `"voteLst"`, `"voteKD"`), prefixed with `HashId::Genesis` (`"GE"`).
 
 ## allOf composition
 
@@ -229,7 +371,9 @@ multisig merging.
 
 - Members: `x-go-name` if present, else `upperCamel(key)` with Go's initialisms (`initialisms`),
   then `snake` (word split by `camelWords`). `asset-id` and `AssetID` → `asset_id`; `KVMods` →
-  `kv_mods`; `IDs` → `ids`; `URL` → `url`; `txid` → `txid`.
+  `kv_mods`; `IDs` → `ids`; `URL` → `url`; `txid` → `txid`. `memberRenames` overrides awkward or
+  terse protocol field and `allOf` member names, keyed by `<Schema>.<wire-key>` or
+  `<Schema>.<EmbeddedSchema>`.
 - Keywords: raw identifiers (`r#type`) via `ident`; `self`/`Self`/`super`/`crate`/`_` cannot be raw
   and get a trailing `_` (`unrawable`).
 - Inline object types: top-level types named owner + `UpperCamel(goName)` (Rust has no nested
